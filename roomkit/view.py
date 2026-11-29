@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from . import entities as E
 from . import page_text as PT
@@ -90,14 +90,18 @@ def read_aloud_on(doc: Document, pack: dict) -> bool:
     read-aloud switch, a mount the engine fills, page texts to read (the mount's
     data-pages-url), and no gate (the player wires mounts at load, and a gated
     mount only gets its data-file-url on "Show document")."""
-    return bool(pack.get("features", {}).get("read-aloud") and doc.pages and doc.ext in READER
-                and not doc.is_snapshot and not doc.display.get("gate") and doc.has_file)
+    if not pack.get("features", {}).get("read-aloud") or doc.is_snapshot or doc.display.get("gate"):
+        return False
+    if doc.has_file and doc.pages and doc.ext in READER:
+        return True
+    return doc.is_text_only and bool(doc.search_text or doc.pages)
 
 
 def reader_view(doc: Document, at: str, read_aloud: bool = False) -> dict:
     """The reader mount (or the download block for files the engine cannot show)."""
     snap = doc.snapshot
     is_wacz = snap.get("kind") == "wacz"
+    has_pages = bool(doc.pages or (doc.is_text_only and doc.search_text))
     return {"has_file": doc.has_file, "no_file": doc.display.get("no_file", ""),
             "mount": doc.is_snapshot or doc.ext in READER, "pdf": doc.ext in PDF,
             "kind": "HTML mirror" if snap.get("kind") == "html" else ("WACZ archive" if is_wacz else ("PDF" if doc.ext in PDF else "file")),
@@ -109,7 +113,7 @@ def reader_view(doc: Document, at: str, read_aloud: bool = False) -> dict:
             "snapshot_kind": snap.get("kind", ""), "snapshot_page": snap.get("page", ""), "snapshot_ts": snap.get("ts", ""),
             "ext": doc.ext, "mime": doc.mime, "slug": doc.slug, "title": doc.title, "poster_url": doc.poster_url,
             # With page texts, the engine (0.6.0+) searches them in the browser.
-            "pages_url": f"{at}{doc.slug}/pages.json" if doc.pages else "",
+            "pages_url": f"{at}{doc.slug}/pages.json" if has_pages else "",
             "read_aloud": read_aloud,
             "features": "spread,search,lightbox,fullscreen" if doc.pages else "spread,lightbox,fullscreen"}
 
@@ -191,7 +195,11 @@ def doc_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
         "has_file": doc.has_file,
         "file_url": doc.file_url, "download_url": doc.download_url, "archive_url": doc.archive_url,
         "citation": doc.citation,
+        "citations": doc.citations,
+        "verified": doc.verified if doc.has_file else "",
         "groups": _groups(doc, m, at),
+        "notes_heading": labels.get("notes_heading", "Notes"),
+        "notes_hint": labels.get("notes_hint", ""),
         "notes_lines": d["notes"].split("\n") if d.get("notes") else [],
     }}
 
@@ -467,7 +475,11 @@ def index_view(m: Manifest, at: str, pack: dict, facet_pages: list[dict] | None 
                    "terms": ix.get("search_terms"),
                    # Pagefind's ranking weights (pack search_ranking), or None for its defaults.
                    "ranking": (json.dumps(pack["search_ranking"], sort_keys=True, separators=(",", ":"))
-                               if pack.get("search_ranking") else None)} if S.enabled(pack) else None,
+                               if pack.get("search_ranking") else None),
+                   # Generous search (pack search_generous): the strict-hit count that stops the
+                   # fallback, and the vocabulary file the fuzzy tier reads; None: strict only.
+                   "generous": S.generous(pack) or None,
+                   "vocab_url": f"{at}{S.VOCAB}" if S.generous(pack) else None} if S.enabled(pack) else None,
         # The site's own search for readers without JavaScript (pack features.server-search):
         # the form its server answers, rendered in a <noscript>; the room answers nothing.
         "server_search": ix.get("server_search") if pack.get("features", {}).get("server-search") else None,
@@ -652,7 +664,8 @@ def collections_index_view(m: Manifest, at: str, pack: dict) -> dict:
         "categories": [{"key": c["key"], "heading": c["heading"], "stamp": c.get("stamp", ""), "groups": [
             {"id": g["id"], "heading": g["heading"], "collections": [
                 {"slug": c2["slug"], "title": c2["title"], "url": _rebase_url(c2["url"], m, at),
-                 "count": c2["count"], "code": c2.get("code", ""), "blurb": c2.get("blurb", ""),
+                 "count": c2["count"], "code": c2.get("code", ""), "stamp": c2.get("stamp", ""),
+                 "blurb": c2.get("blurb", ""),
                  "years": c2.get("years", ""), "year": c2.get("year", ""), "tags": " ".join(c2.get("tags", [])),
                  "match": c2.get("match", "")} for c2 in g["collections"]]}
             for g in c["groups"]]} for c in ix["categories"]]}}
@@ -665,6 +678,9 @@ def collection_view(p: dict, m: Manifest, at: str, pack: dict) -> dict:
         "slug": p["slug"], "back": _back(p, m, at), "eyebrow": p.get("eyebrow", ""), "title": p["title"],
         "count": p["count"], "stamp": p.get("stamp", ""), "stamp_kind": p.get("stamp_kind", ""),
         "years": p.get("years", ""), "blurb": p.get("blurb", ""), "description": p.get("description", ""),
+        "share": {"url": p["url"], "title": p["title"],
+                  "facebook_url": "https://www.facebook.com/sharer/sharer.php?u=" + quote(p["url"], safe="")
+                  if pack.get("features", {}).get("share-facebook") else ""},
         "notice": {"heading": n["heading"], "body": n["body"], "report": n.get("report", "")} if n else None,
         "search": {"label": s["label"], "placeholder": s["placeholder"], "status": s["status"]} if s else None,
         "list_label": p["list_label"], "empty_text": p["empty_text"],

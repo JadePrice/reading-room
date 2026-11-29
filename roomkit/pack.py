@@ -80,6 +80,8 @@ FEATURE_ROWS = {
     "csp": (),  # a header the room sends, not a surface WordPress had; no matrix row
     "csp-strict": (),  # the same header, tighter (build.CSP_STRICT); no matrix row
     "web-archive": (),  # optional HTML/WACZ records; no parity row until a site enables it
+    "share-cards": (),  # build-time 1200x630 PNG share cards; no matrix row
+    "share-facebook": (),  # plain sharer.php link on collection pages; no matrix row
 }
 
 

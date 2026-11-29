@@ -70,8 +70,34 @@
 </section>
 <section class="room__panel" id="room-cite" aria-labelledby="room-cite-h">
 <h2 id="room-cite-h">Cite this document</h2>
+{% if doc.citations %}
+<div class="room__cite-switcher" role="tablist" aria-label="Citation format" data-rr-cite-switcher hidden>
+{% if doc.citations.mla %}
+<button type="button" role="tab" class="room__cite-tab" id="cite-tab-mla" aria-selected="true" aria-controls="cite-panel-active" data-cite-style="mla" data-cite="{{ doc.citations.mla }}">MLA 9th</button>
+{% endif %}
+{% if doc.citations.chicago %}
+<button type="button" role="tab" class="room__cite-tab" id="cite-tab-chicago" aria-selected="{% if not doc.citations.mla %}true{% else %}false{% endif %}" aria-controls="cite-panel-active" data-cite-style="chicago" data-cite="{{ doc.citations.chicago }}" tabindex="{% if not doc.citations.mla %}0{% else %}-1{% endif %}">Chicago 17th</button>
+{% endif %}
+{% if doc.citations.apa %}
+<button type="button" role="tab" class="room__cite-tab" id="cite-tab-apa" aria-selected="{% if not doc.citations.mla and not doc.citations.chicago %}true{% else %}false{% endif %}" aria-controls="cite-panel-active" data-cite-style="apa" data-cite="{{ doc.citations.apa }}" tabindex="{% if not doc.citations.mla and not doc.citations.chicago %}0{% else %}-1{% endif %}">APA 7th</button>
+{% endif %}
+</div>
+<div class="room__cite-body" role="tabpanel" id="cite-panel-active" aria-labelledby="{% if doc.citations.mla %}cite-tab-mla{% elif doc.citations.chicago %}cite-tab-chicago{% else %}cite-tab-apa{% endif %}">
+<p class="room__cite-text" data-rr-cite-target>{{ doc.citations.mla or doc.citations.chicago or doc.citations.apa or doc.citation }}</p>
+</div>
+<noscript>
+<div class="room__cite-noscript">
+{% if doc.citations.mla %}<p><strong>MLA 9th:</strong> {{ doc.citations.mla }}</p>{% endif %}
+{% if doc.citations.chicago %}<p><strong>Chicago 17th:</strong> {{ doc.citations.chicago }}</p>{% endif %}
+{% if doc.citations.apa %}<p><strong>APA 7th:</strong> {{ doc.citations.apa }}</p>{% endif %}
+</div>
+</noscript>
+<button type="button" class="room__btn room__btn--ghost room__cite-copy" data-rr-cite-copy data-cite="{{ doc.citations.mla or doc.citations.chicago or doc.citations.apa or doc.citation }}" data-cite-copied-label="Copied" hidden>Copy citation</button>
+{% else %}
 <p class="room__cite-text">{{ doc.citation }}</p>
 <button type="button" class="room__btn room__btn--ghost room__cite-copy" data-rr-cite-copy data-cite="{{ doc.citation }}" data-cite-copied-label="Copied" hidden>Copy citation</button>
+{% endif %}
+{% if doc.verified %}<p class="room__verified">{{ doc.verified }}</p>{% endif %}
 </section>
 {% for g in doc.groups %}
 <section class="room__panel room__group" aria-labelledby="room-group-{{ loop.index }}">
@@ -91,7 +117,10 @@
 {% endfor %}
 {% if doc.notes_lines %}
 <section class="room__panel" aria-labelledby="room-notes-h">
-<h2 id="room-notes-h">Notes</h2>
+<h2 id="room-notes-h">{{ doc.notes_heading }}</h2>
+{% if doc.notes_hint %}
+<p class="room__notes-hint">{{ doc.notes_hint }}</p>
+{% endif %}
 <p class="room__notes">{% for line in doc.notes_lines %}{{ line }}{% if not loop.last %}<br>
 {% endif %}{% endfor %}</p>
 </section>

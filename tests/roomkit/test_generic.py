@@ -28,7 +28,7 @@ from roomkit.manifest import parse
 from tests.roomkit.shipped import PACKS
 
 FIXTURE = Path(__file__).resolve().parent / "golden" / "manifest.json"
-KNOBS = ("layout", "labels", "features", "chrome", "nginx", "host", "search_ranking",  # nginx: the server config it writes (.nginx.conf); host: the server config for its host (_headers.room); search_ranking: the finder's data-room-ranking
+KNOBS = ("layout", "labels", "features", "chrome", "nginx", "host", "search_ranking", "search_generous",  # nginx: the server config it writes (.nginx.conf); host: the server config for its host (_headers.room); search_ranking: the finder's data-room-ranking; search_generous: the fallback tiers, their script, vocabulary and notice
          "fonts", "theme", K.ROOT_KEY,  # a mapped theme (theme_map.py): its fonts, its element styles, and the pack directory its files are read from
          "a11y_toolbar")  # the site's accessibility toolbar: its markup, script and the plugin's files
 # The theme's identity fields: the header logo, the site icon, <html lang> and theme-color.
@@ -77,7 +77,8 @@ def test_tokens_reach_only_the_stylesheet_after_the_shared_rules(site):
     files = B.render(_manifest(), pack=B.pack_for_site(site), indexer=S.stand_in)
     css = files[B.published(files, "assets/room.css")].decode()
     css = css[len(re.match(r"(?:@font-face\{[^\n]*\}\n)*", css).group(0)):]  # a mapped theme's fonts come first
-    shared = R.ROOM_CSS + R.chrome_css(B.pack_for_site(site)) + (R.SEARCH_CSS if S.enabled(B.pack_for_site(site)) else "")
+    shared = R.ROOM_CSS + R.chrome_css(B.pack_for_site(site)) + (R.SEARCH_CSS if S.enabled(B.pack_for_site(site)) else "") \
+        + (R.SEARCH_GENEROUS_CSS if S.generous(B.pack_for_site(site)) else "")
     assert css.startswith(shared)
     tail = css[len(shared):]
     assert tail.startswith("#room-content,body.room-plain{--room-") and "room__card{" not in tail.split("\n")[0]

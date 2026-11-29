@@ -19,6 +19,9 @@
 {% if not r.has_file %}
 {% if r.no_file %}  <p class="room__empty">{{ r.no_file }}</p>
 {% endif %}
+{% if r.read_aloud %}
+  <div class="rr-reader rr-reader--text-only" data-slug="{{ r.slug }}" data-title="{{ r.title }}" data-pages-url="{{ r.pages_url }}" data-read-aloud tabindex="-1"></div>
+{% endif %}
 {% elif not r.mount %}
   <div class="room__download">
 {{ links(r) }}  </div>

@@ -14,7 +14,7 @@ WordPress pages and PDFs, which entity and document pages link on purpose), and
 fragments.
 
 **Size.** No file in the tree is larger than `--max-bytes` (default 25 MiB, the
-Cloudflare Pages per-file limit that a move off shared hosting would hit). The
+Cloudflare Pages per-file limit on static hosting). The
 room's PDFs are not in the tree, so this guards the pages, thumbnails and
 search index only.
 

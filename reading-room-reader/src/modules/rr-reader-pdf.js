@@ -126,7 +126,8 @@
             // Phones (0.11.0): the controls sit on two rows at most. Prev, the
             // page field, Next and zoom stay on the first; the search field
             // folds behind "Search" and Cite / Enlarge / Fullscreen behind
-            // "More". Both new buttons exist only here.
+            // "More". Both new buttons exist only here. A "More" that would
+            // hold one button is not drawn: that button shows itself (0.12.3).
             '.rr-reader__search-btn,.rr-reader__more-btn{display:none;}',
             '@media (max-width:759px){.rr-reader__stage{max-height:62vh;padding:.25rem;}',
             '.rr-reader__toolbar{gap:.25rem;}',
@@ -259,13 +260,17 @@
             searchBtn.textContent = 'Search';
             toolbar.appendChild(searchBtn);
         }
-        if (citeOn || features.lightbox) {
+        // What "More" would hold on a phone: Cite page and Enlarge (Fullscreen
+        // shows only in the enlarged reader, where the menu is not drawn). With
+        // one of them, a menu is a tap more for nothing: the button shows itself.
+        var moreItem = (citeOn && features.lightbox) ? ' rr-reader__more-item' : '';
+        if (moreItem) {
             moreBtn = el('button', 'rr-reader__btn rr-reader__more-btn', { type: 'button', 'aria-label': 'More controls', 'aria-expanded': 'false' });
             moreBtn.textContent = 'More';
             toolbar.appendChild(moreBtn);
         }
 
-        var citeBtn = el('button', 'rr-reader__btn rr-reader__btn--cite rr-reader__more-item', { type: 'button', 'aria-label': 'Cite the current page' });
+        var citeBtn = el('button', 'rr-reader__btn rr-reader__btn--cite' + moreItem, { type: 'button', 'aria-label': 'Cite the current page' });
         citeBtn.textContent = 'Cite page';
         if (citeOn) { toolbar.appendChild(citeBtn); }
 
@@ -273,14 +278,14 @@
         var fullscreenBtn = null;
 
         if (features.lightbox) {
-            enlargeBtn = el('button', 'rr-reader__btn rr-reader__btn--enlarge rr-reader__more-item', { type: 'button', 'aria-label': 'Enlarge reader' });
+            enlargeBtn = el('button', 'rr-reader__btn rr-reader__btn--enlarge' + moreItem, { type: 'button', 'aria-label': 'Enlarge reader' });
             enlargeBtn.textContent = 'Enlarge';
             toolbar.appendChild(enlargeBtn);
 
             if (features.fullscreen) {
                 var canFS = !!(container.requestFullscreen || container.webkitRequestFullscreen || container.mozRequestFullScreen || container.msRequestFullscreen);
                 if (canFS) {
-                    fullscreenBtn = el('button', 'rr-reader__btn rr-reader__btn--fullscreen rr-reader__more-item', { type: 'button', 'aria-label': 'Fullscreen mode' });
+                    fullscreenBtn = el('button', 'rr-reader__btn rr-reader__btn--fullscreen' + moreItem, { type: 'button', 'aria-label': 'Fullscreen mode' });
                     fullscreenBtn.textContent = 'Fullscreen';
                     toolbar.appendChild(fullscreenBtn);
                 }

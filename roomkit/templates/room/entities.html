@@ -9,11 +9,11 @@
 {% endif %}
 {% for g in entities.groups %}
 <section class="room__panel room__egroup" data-room-entity-group="{{ g.type }}">
-<h2 id="{{ g.id }}">{{ g.heading }}{% if g.count %} <span class="room__section-n">{{ g.count }}</span>{% endif %}</h2>
+<h2 id="{{ g.id }}">{{ g.heading }}{% if g.count %} <span class="room__section-n"><span class="room__sr">(</span>{{ g.count }}<span class="room__sr">)</span></span>{% endif %}</h2>
 <ul class="room__chips" aria-labelledby="{{ g.id }}">
 {% for it in g.entities %}
 <li><a class="room__item" href="{{ it.url }}" data-room-entity="{{ it.key }}"><span class="room__item-label">{{ it.label }}</span>
-{%- if it.count %}<span class="room__item-meta">{{ it.count }}</span>{% endif %}</a></li>
+{%- if it.count %}<span class="room__item-meta"><span class="room__sr"> (</span>{{ it.count }}<span class="room__sr">)</span></span>{% endif %}</a></li>
 {% endfor %}
 </ul></section>
 {% endfor %}

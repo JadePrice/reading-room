@@ -22,6 +22,8 @@ should hold is the failure this kit exists to prevent.
         "pages": [{"n": 1, "text": "...", "provenance": "ocr",
                    "cite": {...}}, ...]                               (optional; cite: passages.py)
         "document_id": 505,         (optional; the site's id, for passage citations)
+        "verified": "...",          (optional; the site's own file-hash check line, verbatim,
+                                     shown under the citation. Only with a file.)
         "search_text": "...",       (optional; only when there are no pages)
         "file": null,               (a text-only record: needs search_text or pages; the page
                                      has no reader, buttons or hash row, and shows
@@ -216,7 +218,7 @@ PROVENANCE_KEYS = {
     "source_url", "issuing_org", "document_date", "acquisition_method",
     "acquired", "source_checked", "source_state", "completeness",
 }
-ACQUISITION_METHODS = {"records-request", "official-publication", "web-capture", "other"}
+ACQUISITION_METHODS = {"records-request", "official-publication", "web-capture", "contributed", "other"}
 SOURCE_STATES = {"live", "changed", "removed", "unknown"}
 RELATION_BASES = {"curated", "shared-entity", "shared-collection"}
 
@@ -296,6 +298,13 @@ class Document:
     provenance: dict = field(default_factory=dict, compare=False)
     lang: str = ""
     relations: tuple[dict, ...] = ()
+    citations: dict[str, str] = field(default_factory=dict, compare=False)
+    verified: str = field(default="", compare=False)   # the site's hash-check line, verbatim
+
+    @property
+    def is_text_only(self) -> bool:
+        """Whether the record has no file attachment (text-only record, e.g. CFRs)."""
+        return not self.has_file and not self.is_snapshot
 
     @property
     def has_file(self) -> bool:
@@ -438,6 +447,24 @@ def _relations_problem(raw: object) -> tuple[tuple[dict, ...], str]:
         relations.append({k: relation[k].strip() if isinstance(relation[k], str) else relation[k]
                           for k in ("slug", "basis", "note") if k in relation})
     return tuple(relations), ""
+
+
+def _citations_problem(raw: object) -> tuple[dict[str, str], str]:
+    if raw is None:
+        return {}, ""
+    if not isinstance(raw, dict):
+        return {}, "citations is not a dict"
+    out: dict[str, str] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not isinstance(v, str):
+            return {}, "citations keys and values must be strings"
+        k_clean = k.strip().lower()
+        if not k_clean:
+            return {}, "citations key cannot be empty"
+        if not v.strip():
+            return {}, f"citation text for style {k!r} is empty"
+        out[k_clean] = v.strip()
+    return out, ""
 
 
 def _site(raw: object) -> Site:
@@ -806,9 +833,17 @@ def _document(row: dict, base_url: str = "") -> tuple[Document | None, str]:
     slug = _str(row, "slug")
     if not SLUG.match(slug):
         return None, f"slug {slug!r} is not lowercase letters, digits and single hyphens"
+    citations, why = _citations_problem(row.get("citations"))
+    if why:
+        return None, why
+    if "verified" in row and not isinstance(row["verified"], str):
+        return None, "verified is not a string"
+    verified = _str(row, "verified")
     title, citation = _str(row, "title"), _str(row, "citation")
     if not title:
         return None, "no title"
+    if not citation and citations:
+        citation = citations.get("mla") or next(iter(citations.values()))
     if not citation:
         return None, "no citation (it must come from the site, verbatim)"
     snapshot, why = _snapshot_problem(row["snapshot"], base_url) if "snapshot" in row else ({}, "")
@@ -929,7 +964,7 @@ def _document(row: dict, base_url: str = "") -> tuple[Document | None, str]:
     return Document(slug, title, citation, url, dl, sha, ext, mime, size, view, poster,
                     _str(row, "agency"), date, _str(row, "summary"), archive, tuple(pages),
                     search_text.strip(), doc_id, display, index, view_sha, snapshot, provenance,
-                    lang, relations), ""
+                    lang, relations, citations, verified), ""
 
 
 def parse(data: object) -> Manifest:

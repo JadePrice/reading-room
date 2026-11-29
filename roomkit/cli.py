@@ -75,6 +75,11 @@
                                              its WordPress theme and page (theme_map.py); --check exits 1
                                              when the pack no longer matches the map
     vendor check --to DIR [--json]           how that copy has drifted; changes nothing; exit 1 on any drift
+    pack port --from PACK --to PACK [--from-manifest M] [--to-manifest M] [--json]
+                                             what porting one pack's features and layout to another takes:
+                                             each option the source sets, the manifest data it reads and
+                                             how much of it the target's export has, exporter fields only
+                                             the source fills, size hints; changes nothing (pack_port.py)
 
 status --matrix X [--site S] [--json] names the next row that blocks cutover
 (with or without --manifest/--out).
@@ -107,6 +112,7 @@ from roomkit import gate as G
 from roomkit import kitlog
 from roomkit import pack as K
 from roomkit import pack_import as PI
+from roomkit import pack_port as PP
 from roomkit import vendor as V
 from roomkit.manifest import ManifestError, load
 
@@ -257,6 +263,12 @@ def _run(argv: list[str] | None = None) -> int:
     ki.add_argument("--map", required=True, type=Path, help="packs/<site>/tokens.map.json")
     ki.add_argument("--write", action="store_true", help="write the pack (default: show what would change)")
     ki.add_argument("--json", action="store_true")
+    kq = ks.add_parser("port", help="what porting one pack's features and layout to another takes; changes nothing")
+    kq.add_argument("--from", dest="src", required=True, type=Path, help="the pack that has the features")
+    kq.add_argument("--to", dest="dst", required=True, type=Path, help="the pack that should get them")
+    kq.add_argument("--from-manifest", type=Path, help="the source site's exported manifest.json")
+    kq.add_argument("--to-manifest", type=Path, help="the target site's exported manifest.json")
+    kq.add_argument("--json", action="store_true")
     if SX:
         SX.add_pack_theme_parser(ks)
     dp = sub.add_parser("diff", help="what a publish must purge and remove, from the old and new locks")
@@ -298,6 +310,14 @@ def _run(argv: list[str] | None = None) -> int:
         return 0 if res["ok"] else 1
     if args.command == "vendor":
         return _vendor_cmd(args)
+    if args.command == "pack" and args.pack_command == "port":
+        try:
+            rep = PP.compare(args.src, args.dst, PP.load_manifest(args.from_manifest), PP.load_manifest(args.to_manifest))
+        except (K.PackError, OSError, ValueError) as exc:
+            print(f"roomkit: {exc}", file=sys.stderr)
+            return 2
+        _print(rep, args.json, PP.text(rep))
+        return 0
     if args.command == "pack":
         return _pack_import_cmd(args)
     if args.command == "diff":

@@ -112,6 +112,15 @@ def test_hyphenated_linebreaks_rejoined():
     )
 
 
+def test_soft_hyphens_rejoined_and_stripped():
+    _run_node_harness(
+        "var ocr = 'The hear-\\u00AD\\ning will re\\u00ADsume.';\n"
+        "var flat = A._cleanText(ocr);\n"
+        "if (flat !== 'The hearing will resume.')\n"
+        "  throw new Error('soft hyphen not stripped: ' + flat);\n"
+    )
+
+
 def test_es_voice_pick_prefers_spanish():
     # Translation-AI interplay: ES machine text must get an ES voice when one
     # exists, else fall back to null (caller then uses the same voice).

@@ -246,6 +246,24 @@ def test_manifest_contract_refuses_incompatible_or_unsourced_values(mutate, reas
         assert reason in parse(data).refusals[0][1]
 
 
+def test_manifest_accepts_contributed_acquisition_method_and_refuses_unknown():
+    data = _manifest()
+    _doc(data)["provenance"] = {"acquisition_method": "contributed"}
+    manifest = parse(data)
+    assert not manifest.refusals
+    assert manifest.documents[0].provenance == {"acquisition_method": "contributed"}
+
+    files = B.render(manifest)
+    pages = json.loads(files[B.published(files, "camera-contract/pages.json")])
+    assert pages["provenance"] == {"acquisition_method": "contributed"}
+
+    bad = _manifest()
+    _doc(bad)["provenance"] = {"acquisition_method": "leaked"}
+    bad_manifest = parse(bad)
+    assert len(bad_manifest.refusals) == 1
+    assert "provenance.acquisition_method" in bad_manifest.refusals[0][1]
+
+
 def test_build_mounts_html_and_wacz_snapshots_only_when_the_feature_is_on():
     pack = B.pack_for_site("default")
     pack["features"] = {"web-archive": True}
@@ -1176,3 +1194,65 @@ def test_in_a_browser_the_multi_facet_range_and_sort_filter_and_order_the_cards(
             b.close()
     finally:
         srv.shutdown()
+
+
+def test_multi_style_citations_parsed_and_rendered():
+    data = _manifest()
+    _doc(data)["citations"] = {
+        "mla": "Test Agency. *Camera Contract*. 2026.",
+        "chicago": "Test Agency. 2026. *Camera Contract*.",
+        "apa": "Test Agency. (2026). *Camera Contract*.",
+    }
+    m = parse(data)
+    assert not m.refusals
+    doc = m.documents[0]
+    assert doc.citations["mla"] == "Test Agency. *Camera Contract*. 2026."
+    assert doc.citations["chicago"] == "Test Agency. 2026. *Camera Contract*."
+    assert doc.citations["apa"] == "Test Agency. (2026). *Camera Contract*."
+
+    html = B.render(m)["camera-contract/index.html"].decode()
+    assert 'class="room__cite-switcher"' in html
+    # tabs do nothing without JS, so they start hidden; rr-cite.js shows them and the noscript list stands in
+    assert 'data-rr-cite-switcher hidden>' in html
+    assert 'id="cite-tab-mla"' in html and 'data-cite-style="mla"' in html
+    assert 'id="cite-tab-chicago"' in html and 'data-cite-style="chicago"' in html
+    assert 'id="cite-tab-apa"' in html and 'data-cite-style="apa"' in html
+    assert 'class="room__cite-noscript"' in html
+    assert "MLA 9th:" in html and "Chicago 17th:" in html and "APA 7th:" in html
+    assert 'data-rr-cite-copy' in html
+    assert 'data-cite="Test Agency. *Camera Contract*. 2026."' in html
+
+
+def test_citations_refuses_invalid_structure():
+    data = _manifest()
+    _doc(data)["citations"] = "not a dict"
+    assert parse(data).refusals == [("camera-contract", "citations is not a dict")]
+
+    data = _manifest()
+    _doc(data)["citations"] = {"mla": 123}
+    assert parse(data).refusals == [("camera-contract", "citations keys and values must be strings")]
+
+    data = _manifest()
+    _doc(data)["citations"] = {"mla": "   "}
+    assert parse(data).refusals == [("camera-contract", "citation text for style 'mla' is empty")]
+
+
+
+def test_the_sites_verified_line_shows_under_the_citation_verbatim():
+    line = "File check: this file has not changed since we received it. Last checked November 17, 2026."
+    data = _manifest()
+    _doc(data)["verified"] = line
+    m = parse(data)
+    assert not m.refusals and m.documents[0].verified == line
+    html = B.render(m)["camera-contract/index.html"].decode()
+    cite = html[html.index('id="room-cite"'):]
+    cite = cite[:cite.index("</section>")]
+    assert f'<p class="room__verified">{line}</p>' in cite
+
+    # absent: no line, and nothing is invented in its place
+    html = B.render(parse(_manifest()))["camera-contract/index.html"].decode()
+    assert "room__verified" not in html and "File check" not in html
+
+    data = _manifest()
+    _doc(data)["verified"] = 1
+    assert parse(data).refusals == [("camera-contract", "verified is not a string")]

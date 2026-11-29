@@ -28,6 +28,7 @@ there after `packs/` (`build.PACK_DIRS`).
 | `layout` | `style` (`cards`/`rows`), `show_empty_groups`, `toggle` (a localStorage key shared with the site, or empty) |
 | `host` | where the room is served, when that changes the server config the build writes: `cloudflare-pages` writes `_headers.room`, the fragment the publish script splices into the site's one root `_headers` (Pages joins a header set twice with a comma, so the assets rule detaches `Cache-Control` before setting its own). Unset: the room writes no host-specific file |
 | `features` | one switch per surface (`pack.schema.json` lists each with what it builds). The template renders a surface only when the pack turns it on and the manifest supports it. `default` turns none on; `example` turns on corpus-search, facet-pages and sitemaps |
+| `search_generous` | `true`, or `{"min_strict": N}`: generous corpus search, falling back through filler-tolerant, partial and fuzzy tiers when the strict search finds fewer than `min_strict` (default 5) records. Needs `features.corpus-search`; off unless set. See `roomkit/README.md`, "Generous search" |
 | `extra_css` | an escape hatch, scoped under `#room-content` |
 
 ## What is refused

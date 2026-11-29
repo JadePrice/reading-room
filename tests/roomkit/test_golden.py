@@ -15,6 +15,22 @@ commit that replaces it, and add a line here.
 plain.txt was pinned on roomkit 0.3.0's string template before the Jinja port and has
 moved on purpose since.
 example.txt and example-folded.txt were pinned on 2026-11-13.
+
+2026-11-17, all six moved: the MLA/Chicago/APA citation tabs and their CSS, and text-only
+records' read-aloud with its pages.json. The `max(12px, ...)` font floors that were in the
+working tree were removed before these were written, because the owner rejected the 12px rule.
+
+2026-11-24, generous search: room-search.js gained the tier hooks, so its bytes, fingerprinted
+name and the hashes that name it moved in `example` and `example-folded` (corpus search on).
+The packs set no search_generous, so nothing else in them changed. `plain` has no search.
+
+2026-11-25, all three moved (the owner's Reading Room follow-up: SEO, display, duplicates): a
+group's count in index.html is read to screen readers as "(2)" (room__sr parentheses, unchanged
+on screen), so the section headings and index.html's hash in the lock moved. Nothing else did.
+
+2026-11-26, optional pack labels notes_heading and notes_hint: room.css gained one rule
+(#room-content .room__notes-hint), moving its fingerprinted name in every page and the lock.
+Default/example packs set neither label, so no page HTML changed.
 """
 
 from __future__ import annotations

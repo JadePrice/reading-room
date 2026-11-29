@@ -33,7 +33,7 @@
 {% endwith %}{% endif %}
 {# With corpus search (index.search), room-search.js owns the finder: text search
     over the room's Pagefind index, suggestions as a combobox. Without it, room.js. #}
-<section class="room__finder" aria-label="Find a record"{% if index.search %} data-room-search data-room-pagefind="{{ index.search.pagefind_url }}" data-room-recent-key="{{ index.search.recent_key }}"{% if index.search.terms %} data-room-terms="{{ index.search.terms.min }} {{ index.search.terms.max }}"{% endif %}{% if index.search.ranking %} data-room-ranking="{{ index.search.ranking }}"{% endif %}{% else %} data-room-finder{% endif %}{% if index.finder %} data-room-compact{% endif %} hidden>
+<section class="room__finder" aria-label="Find a record"{% if index.search %} data-room-search data-room-pagefind="{{ index.search.pagefind_url }}" data-room-recent-key="{{ index.search.recent_key }}"{% if index.search.terms %} data-room-terms="{{ index.search.terms.min }} {{ index.search.terms.max }}"{% endif %}{% if index.search.ranking %} data-room-ranking="{{ index.search.ranking }}"{% endif %}{% if index.search.generous %} data-room-generous="{{ index.search.generous }}" data-room-vocab="{{ index.search.vocab_url }}"{% endif %}{% else %} data-room-finder{% endif %}{% if index.finder %} data-room-compact{% endif %} hidden>
 <form class="room__search" role="search" action="{{ at }}" method="get">
 <div class="room__field room__field--q"><label for="room-q">Search records</label>
 {% if index.search %}
@@ -131,7 +131,7 @@
 <h2 id="room-browse-h" class="room__jump-label">{{ index.browse.heading }}</h2>
 {% for f in index.browse.facets %}
 <details data-room-browse-facet="{{ f.name }}"><summary>{{ f.label }} ({{ f["values"]|length }})</summary><ul>
-{%- for v in f["values"] %}<li><a href="{{ v.url }}">{{ v.label }} <span class="room__section-n">{{ v.count }}</span></a></li>{% endfor %}</ul></details>
+{%- for v in f["values"] %}<li><a href="{{ v.url }}">{{ v.label }} <span class="room__section-n"><span class="room__sr">(</span>{{ v.count }}<span class="room__sr">)</span></span></a></li>{% endfor %}</ul></details>
 {% endfor %}
 </nav>
 {% endif %}
@@ -143,7 +143,7 @@
 <div class="room__groups room__groups--{{ layout }}">
 {% for sec in index.sections %}
 <section class="room__section" id="{{ sec.id }}" aria-labelledby="{{ sec.id }}-h" data-room-section>
-<h2 id="{{ sec.id }}-h" class="room__section-h">{{ sec.label }} <span class="room__section-n">{{ sec.cards|length }}</span></h2>
+<h2 id="{{ sec.id }}-h" class="room__section-h">{{ sec.label }} <span class="room__section-n"><span class="room__sr">(</span>{{ sec.cards|length }}<span class="room__sr">)</span></span></h2>
 {% if not sec.cards %}
 <p class="room__section-empty">{{ index.empty_group_text }}</p>
 {% else %}

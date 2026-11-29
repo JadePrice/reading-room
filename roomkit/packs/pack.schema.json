@@ -137,6 +137,13 @@
         }
       }
     },
+    "search_generous": {
+      "description": "Generous corpus search (needs features.corpus-search): when the strict search, every word required, finds fewer than min_strict records (default 5), the finder falls back through a filler-tolerant, a partial (any word, most matching words first) and a fuzzy (typo-correcting) tier, and says so above the results. Ships room-search-tiers.js and assets/search-vocab.json (words of the already-indexed text, no digits). true, or an object to set min_strict. Off: strict search only (search.py, templates/room/room-search-tiers.js).",
+      "oneOf": [
+        {"type": "boolean"},
+        {"type": "object", "additionalProperties": false, "properties": {"min_strict": {"type": "integer", "minimum": 1, "maximum": 50}}}
+      ]
+    },
     "search_ranking": {
       "type": "object",
       "additionalProperties": false,
@@ -354,6 +361,14 @@
         "undated": {
           "$ref": "#/$defs/text",
           "description": "Optional: the adjective for records with no date, in the line a year filter shows (layout.finder compact). Defaults to \"undated\"."
+        },
+        "notes_heading": {
+          "$ref": "#/$defs/text",
+          "description": "Optional: the heading of the record page's notes panel. Defaults to \"Notes\"."
+        },
+        "notes_hint": {
+          "$ref": "#/$defs/text",
+          "description": "Optional: one-line hint shown under the record page's notes heading, before the notes text."
         }
       },
       "required": [
@@ -512,6 +527,14 @@
         "web-archive": {
           "type": "boolean",
           "description": "HTML mirror and WACZ snapshot records, rendered by the optional archive reader module."
+        },
+        "share-cards": {
+          "type": "boolean",
+          "description": "Build-time 1200x630 PNG split-screen share cards (share_cards.py) for collection and document pages, wired into head_meta."
+        },
+        "share-facebook": {
+          "type": "boolean",
+          "description": "Show a plain zero-tracker Share on Facebook anchor (sharer.php, rel=noopener noreferrer) alongside the Share collection button on collection pages."
         }
       }
     },

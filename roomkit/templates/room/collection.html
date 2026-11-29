@@ -13,7 +13,16 @@
 <p class="room__eyebrow">{{ c.eyebrow }}</p>
 {% endif %}
 <h1 class="room__title">{{ c.title }}</h1>
+<div class="room__ccount-row">
 <p class="room__ccount" data-room-ccount>{{ c.count }}</p>
+<div class="room__cshare">
+<button type="button" class="room__btn room__share-btn" data-room-share data-share-url="{{ c.share.url }}" data-share-title="{{ c.share.title }}" data-share-copied="Collection link copied" hidden>Share collection</button>
+{% if c.share.facebook_url %}
+<a class="room__btn room__share-btn room__share-btn--fb" href="{{ c.share.facebook_url }}" target="_blank" rel="noopener noreferrer">Share on Facebook</a>
+{% endif %}
+<span class="room__share-status" role="status" aria-live="polite" data-room-share-status></span>
+</div>
+</div>
 {% if c.stamp or c.years %}
 <p class="room__cperiod">{% if c.stamp %}<span class="room__stamp{% if c.stamp_kind %} room__stamp--{{ c.stamp_kind }}{% endif %}">{{ c.stamp }}</span>{% endif %}
 {%- if c.stamp and c.years %} {% endif %}{% if c.years %}<span class="room__cyears">{{ c.years }}</span>{% endif %}</p>

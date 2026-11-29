@@ -17,6 +17,7 @@ $PY -m roomkit.cli status --manifest M.json --out DIR --json     # unbuilt | sta
 $PY -m roomkit.cli diff --old OLD/room.lock.json --new NEW/room.lock.json [--json]  # purge + remove lists
 $PY -m roomkit.cli gate --out DIR [--max-bytes N] [--json]       # links into the mount land on a file; no file over 25 MiB
 $PY -m roomkit.cli pack import --map PACK/tokens.map.json [--write]  # pack tokens from a design-tokens file
+$PY -m roomkit.cli pack port --from PACK_A --to PACK_B [--from-manifest M] [--to-manifest M]  # porting A's options to B: a checklist; changes nothing
 $PY -m roomkit.cli vendor write --to /path/to/app/room     # copy the core into the host application, pinned
 $PY -m roomkit.cli vendor check --to /path/to/app/room [--json]  # its drift; changes nothing
 ```
@@ -47,6 +48,17 @@ A pack's tokens must pass WCAG contrast, light and dark, at build time. `extra_c
 
 Features a pack can turn on are listed under `features` in `packs/pack.schema.json`, all off unless the pack says so: among them `corpus-search` (a Pagefind index, `search.py`), `facet-pages` and `sitemaps` (`browse.py`), `entities`, `collections`, `topics`, `passage-cite` and `read-aloud`. A feature that needs data reads its own optional manifest block, documented in the module that owns it.
 
+### Porting features from one site to another
+
+When one site has grown a feature another should get, start from `pack port`, not from memory. Give it both packs and both sites' exported manifests (a publish dry run leaves `manifest.json` in its folder). It lists every `features` switch and `layout` key the source sets and the target does not, in four groups:
+
+- **ready**: the target's export already has the data the option reads, so the change is to the pack only;
+- **needs another option first**, such as the gallery, which works only with the rows layout;
+- **needs data**: the target's exporter does not write what the option reads yet, so turning it on alone draws nothing;
+- **the site's own look** (`style`, `toggle`): listed so nothing is missed, never something to port.
+
+It also lists record fields the source's exporter fills and the target's does not, such as citation styles, which no switch names and roomkit never composes, and size hints for a smaller corpus. Option names and meanings come from `packs/pack.schema.json`. What each option reads is `pack_port.NEEDS`, and a test fails if that names an option the schema no longer has. Read the checklist, decide what fits the target, then change its pack and exporter.
+
 ## What a build writes
 
 ```
@@ -60,6 +72,8 @@ assets/room.<hash>.css       the shared template's styles, the room's chrome, th
 assets/room.<hash>.js        the index finder and the light/dark toggle
 assets/room-search.<hash>.js the corpus-search finder and suggestions (features.corpus-search)
 pagefind/                    the Pagefind index (features.corpus-search)
+assets/room-search-tiers.<hash>.js   generous search's fallback tiers (pack search_generous)
+assets/search-vocab.<hash>.json      the vocabulary the fuzzy tier corrects against, and the civic synonym table (same switch)
 assets/vendor/rr-reader/     the reader engine (reading-room-reader/src), verbatim
 assets/vendor/pdfjs/         pdf.js as the engine pins it
 .htaccess                    cache headers and the 404 page (Apache/LiteSpeed)
@@ -101,7 +115,7 @@ Everything from the manifest is HTML-escaped.
 
 ## The core, vendored
 
-The part that renders the room is a **core** with nothing roomkit-only in it: `manifest.py`, `entities.py`, `site_collections.py`, `machine_text.py`, `topics.py`, `passages.py`, `head_meta.py`, `page_text.py`, `text_clean.py`, `redirects.py`, `view.py`, `room.py`, `css.py`, `color.py`, `pack.py`, `search.py`, `browse.py`, plus `templates/room/` and `packs/pack.schema.json` (`vendor.CORE_MODULES`). The core imports only itself, the standard library, Jinja and jsonschema. Around it are the roomkit-only parts: `build.py`, `cli.py`, `gate.py`, `pages_headers.py`, `vendor.py`, the pack importer (`tokens_css.py`, `pack_import.py`) and `exporters/folder.py`.
+The part that renders the room is a **core** with nothing roomkit-only in it: `manifest.py`, `entities.py`, `site_collections.py`, `machine_text.py`, `topics.py`, `passages.py`, `head_meta.py`, `page_text.py`, `text_clean.py`, `redirects.py`, `view.py`, `room.py`, `css.py`, `color.py`, `pack.py`, `search.py`, `browse.py`, plus `templates/room/` and `packs/pack.schema.json` (`vendor.CORE_MODULES`). The core imports only itself, the standard library, Jinja and jsonschema. Around it are the roomkit-only parts: `build.py`, `cli.py`, `gate.py`, `pages_headers.py`, `vendor.py`, the pack importer (`tokens_css.py`, `pack_import.py`), the port checklist (`pack_port.py`) and `exporters/folder.py`.
 
 **The host application carries a verbatim copy, pinned.** `vendor write` copies the core into a package directory and records `VENDORED.json` (source commit, sha256 per file); it refuses while a core file has uncommitted changes. `vendor check` is read-only and names files `modified` in the copy (fix upstream, never in the copy), `missing`, or `behind` the source; exit 1 on any. The host application must render through the copy's own `room.ENV`, so its pages match roomkit's byte for byte (`tests/roomkit/test_vendor.py`). On the host application's `/admin/kits`, roomkit is listed under "no standing census": it builds from a manifest per run and keeps no state between builds.
 
@@ -120,3 +134,18 @@ PYTHONPATH=. pytest tests/roomkit --ignore=tests/roomkit/sites
 - `test_core_is_site_free.py`: nothing outside the sites layer names a site or imports it.
 
 Tests that open a browser need Playwright and Chromium; Pagefind is pinned in `requirements-dev.txt`.
+
+## Generous search (pack `search_generous`)
+
+Pagefind requires every query word it knows, so one extra word ("pay", "city", "emails") can empty a result list. With the pack key `search_generous: true` (or `{"min_strict": N}`, default 5; needs `features.corpus-search`; off in the core and in `default`/`example`) the finder falls back in tiers, entirely in the browser, and says so above the results:
+
+0. **Strict**: the search as it always was, ranking unchanged. At `min_strict` hits or more, stop.
+1. **Filler-tolerant**: drop question and filler words and search strict again. The list is `FILLER` in `templates/room/room-search-tiers.js`: how much many what whats which who whom whose when where why did does do is are was were be been has have had can could would should will the a an of for about any all show find me my to in on at by with from there that this these those and or tell get give list please i we you it its our us. No civic nouns (city, state, police, pay, contract, email...), and a query of nothing but filler keeps its words.
+2. **Partial**: one search per remaining word, plus one per civic synonym phrase of it (`CIVIC_ACRONYM_SYNONYMS`, shipped in the vocabulary file); records rank by how many distinct query words they match, then by best Pagefind score. A partial hit is never listed above a strict one.
+3. **Fuzzy**: a query word that finds nothing, or a few loose hits where its correction finds three times as many, is corrected against `assets/search-vocab.json` by Damerau-Levenshtein distance (optimal string alignment: a swap is one edit): none under 4 letters, 1 edit for 4 to 7, 2 for 8 or more, the nearer then the more frequent term. Tiers 1 and 2 then run with the corrected word.
+
+The notice is a line inside the count's live region ("No exact matches. Showing close matches for: flock contract. Did you mean ...?"), so a screen reader hears it with the count. The vocabulary (`search.py` `vocab_terms`) is whole alphabetic words of 3 to 24 letters from the record fields (always) and the most frequent full-text words held by two records or more, capped at 12,000; it is built from the already-masked index text, so a Social Security number or any digit-bearing token cannot be in it. Nothing is fetched except the vocabulary file, and only when a search reaches tier 2. `window.roomSearchHits` follows the tiers; `window.roomSearchSlugs(text, {maxTier})` is the same with no fragment loaded, for the eval.
+
+## Search eval
+
+`python -m roomkit.evals.search_eval run --room DIR --queries SET.yaml` scores a built room's own Pagefind against a query set (rank of each expected record, hit@k, recall@10, MRR) in headless Chromium. It reads the room and the set only; it never fetches and writes nothing unless given `--json`/`--md`. Set format, metrics and baseline: `wiki/reading-room-search-eval.md`.

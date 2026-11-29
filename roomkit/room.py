@@ -154,6 +154,10 @@ ROOM_A11Y_JS = (TEMPLATES / "room" / "room-a11y.js").read_text(encoding="utf-8")
 # the finder.
 ROOM_SEARCH_JS = (TEMPLATES / "room" / "room-search.js").read_text(encoding="utf-8")
 SEARCH_CSS = (TEMPLATES / "room" / "search.css").read_text(encoding="utf-8")
+# Generous search (pack search_generous): the tiers the finder falls back through, and the
+# notice they put above the results. Neither ships unless the pack turns it on.
+ROOM_SEARCH_TIERS_JS = (TEMPLATES / "room" / "room-search-tiers.js").read_text(encoding="utf-8")
+SEARCH_GENEROUS_CSS = (TEMPLATES / "room" / "search-generous.css").read_text(encoding="utf-8")
 
 # Entity index and entity pages (pack features.entities), styled by entities.css.
 # Without the feature it does not ship.

@@ -89,6 +89,7 @@
     // stutter or misread, the top user-facing TTS quality issue.
     function cleanText(text) {
         return String(text || '')
+            .replace(/\u00AD/g, '')
             .replace(/[-\u00AC]\s*\n\s*/g, '')
             .replace(/\s+/g, ' ')
             .trim();
@@ -233,15 +234,22 @@
         }
 
         function refreshVoices() {
+            var prevVoice = voiceSel ? voiceSel.value : '';
             try { state.voices = window.speechSynthesis.getVoices() || []; }
             catch (e) { state.voices = []; }
             while (voiceSel.firstChild) { voiceSel.removeChild(voiceSel.firstChild); }
             var best = pickVoice(state.voices, lang);
+            var hasPrev = false;
+            if (prevVoice) {
+                for (var j = 0; j < state.voices.length; j++) {
+                    if (state.voices[j].name === prevVoice) { hasPrev = true; break; }
+                }
+            }
             state.voices.forEach(function (v) {
                 var o = document.createElement('option');
                 o.value = v.name;
                 o.textContent = v.name + ' (' + (v.lang || '?') + ')';
-                if (best && v.name === best.name) { o.selected = true; }
+                if (hasPrev ? v.name === prevVoice : (best && v.name === best.name)) { o.selected = true; }
                 voiceSel.appendChild(o);
             });
             if (!state.voices.length) {
@@ -548,7 +556,7 @@
 
     function wireAll() {
         var nodes = document.querySelectorAll(
-            '.rr-reader[data-file-url][data-read-aloud]');
+            '.rr-reader[data-read-aloud]');
         for (var i = 0; i < nodes.length; i++) { wire(nodes[i]); }
     }
 

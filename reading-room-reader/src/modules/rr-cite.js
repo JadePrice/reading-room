@@ -73,7 +73,69 @@
         });
     }
 
+    function wireSwitcher(switcher) {
+        if (switcher.getAttribute("data-rr-switcher-wired") === "1") { return; }
+        switcher.setAttribute("data-rr-switcher-wired", "1");
+        switcher.hidden = false;
+
+        var panel = switcher.closest ? (switcher.closest("#room-cite, .room__panel, section") || switcher.parentElement) : switcher.parentElement;
+        var tabs = switcher.querySelectorAll("[role='tab'], .room__cite-tab");
+        if (!tabs.length) { return; }
+
+        var targetText = panel ? panel.querySelector("[data-rr-cite-target], .room__cite-text") : null;
+        var copyBtn = panel ? panel.querySelector("[data-rr-cite-copy]") : null;
+        var tabpanel = panel ? panel.querySelector("[role='tabpanel']") : null;
+
+        function activateTab(tab) {
+            for (var i = 0; i < tabs.length; i++) {
+                tabs[i].setAttribute("aria-selected", "false");
+                tabs[i].tabIndex = -1;
+            }
+            tab.setAttribute("aria-selected", "true");
+            tab.tabIndex = 0;
+            if (tabpanel && tab.id) {
+                tabpanel.setAttribute("aria-labelledby", tab.id);
+            }
+            var citeText = tab.getAttribute("data-cite") || "";
+            if (targetText && citeText) {
+                targetText.textContent = citeText;
+            }
+            if (copyBtn && citeText) {
+                copyBtn.setAttribute("data-cite", citeText);
+            }
+        }
+
+        for (var i = 0; i < tabs.length; i++) {
+            (function (idx) {
+                var tab = tabs[idx];
+                tab.addEventListener("click", function () {
+                    activateTab(tab);
+                });
+                tab.addEventListener("keydown", function (e) {
+                    var newIdx = -1;
+                    if (e.key === "ArrowRight" || e.key === "Right") {
+                        newIdx = (idx + 1) % tabs.length;
+                    } else if (e.key === "ArrowLeft" || e.key === "Left") {
+                        newIdx = (idx - 1 + tabs.length) % tabs.length;
+                    } else if (e.key === "Home") {
+                        newIdx = 0;
+                    } else if (e.key === "End") {
+                        newIdx = tabs.length - 1;
+                    }
+                    if (newIdx >= 0) {
+                        e.preventDefault();
+                        tabs[newIdx].focus();
+                        activateTab(tabs[newIdx]);
+                    }
+                });
+            })(i);
+        }
+    }
+
     function init() {
+        var switchers = document.querySelectorAll(".room__cite-switcher, [data-rr-cite-switcher]");
+        for (var s = 0; s < switchers.length; s++) { wireSwitcher(switchers[s]); }
+
         if (!canCopy()) { return; }
         var btns = document.querySelectorAll("[data-rr-cite-copy]");
         for (var i = 0; i < btns.length; i++) { wire(btns[i]); }

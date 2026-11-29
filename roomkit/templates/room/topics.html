@@ -16,7 +16,7 @@
 {% else %}
 <ul class="room__tcards">
 {% for it in t.topics %}
-<li><a class="room__panel room__tcard" href="{{ it.url }}" data-room-topic="{{ it.slug }}"><span class="room__tcard-label">{{ it.label }}</span><span class="room__tcard-count">{{ it.count }}</span></a></li>
+<li><a class="room__panel room__tcard" href="{{ it.url }}" data-room-topic="{{ it.slug }}"><span class="room__tcard-label">{{ it.label }}</span><span class="room__tcard-count"><span class="room__sr"> (</span>{{ it.count }}<span class="room__sr">)</span></span></a></li>
 {% endfor %}
 </ul>
 {% endif %}

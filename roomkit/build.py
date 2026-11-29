@@ -85,6 +85,7 @@ from . import passages as PS
 from . import redirects as RD
 from . import room as R
 from . import search as S
+from . import share_cards as SC
 from . import site_collections as CO
 from . import tools as T
 from . import topics as TP
@@ -249,15 +250,18 @@ def _has_mount(doc: Document) -> bool:
     return doc.is_snapshot or doc.ext in READER
 
 
-def _doc_page(doc: Document, m: Manifest, at: str, noindex: bool, pack: dict) -> str:
+def _doc_page(doc: Document, m: Manifest, at: str, noindex: bool, pack: dict,
+              cards: dict | None = None) -> str:
     # `at` is where this tree is served (room_path, or a staging mount).
     # Canonical links always name the live room_path URL.
     s = m.site
     canonical = f"{s.base_url}{s.room_path}{doc.slug}/"
+    img, kw = _card_or_thumb(cards, f"doc-{doc.slug}", _share_image(doc, m))
     head = HM.head(m.head_meta, f"{doc.slug}/",
                    V.head(f"{doc.title} | {s.title}", noindex, canonical,
                           V.social(doc.title, doc.summary, canonical, doc.poster_url, s.title),
-                          V.jsonld(doc.display["jsonld"]) if doc.display.get("jsonld") else ""))
+                          V.jsonld(doc.display["jsonld"]) if doc.display.get("jsonld") else ""),
+                   *img, **kw)
     scripts = [*_engine_scripts(doc, at), f"{at}assets/vendor/rr-reader/modules/rr-cite.js"]
     if T.seam_on(pack) and _has_mount(doc):
         scripts.append(f"{at}assets/room-tools.js")  # before the tools that register with it
@@ -284,7 +288,8 @@ def _index_page(m: Manifest, at: str, noindex: bool, pack: dict, facet_pages: li
     title = s.index.get("title") or s.title
     head = HM.head(m.head_meta, "",
                    V.head(title, noindex, canonical, V.social(title, s.index.get("lede", ""), canonical, "", s.title)))
-    scripts = [f"{at}assets/room-search.js"] if S.enabled(pack) else []
+    scripts = ([f"{at}assets/room-search-tiers.js"] if S.generous(pack) else []) \
+        + ([f"{at}assets/room-search.js"] if S.enabled(pack) else [])
     if m.collections and m.collections.get("grid"):
         scripts.append(f"{at}assets/room-collections.js")
     if V.gallery_on(pack):
@@ -319,32 +324,152 @@ def _entity_index_page(m: Manifest, at: str, noindex: bool, pack: dict) -> str:
     return _page("room/entities.html", V.entity_index_view(m, at, pack), at, head, [], pack)
 
 
-def _entity_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict) -> str:
+def _entity_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict,
+                 cards: dict | None = None) -> str:
     # The canonical and the JSON-LD name the live URL, as on a record page.
+    img, kw = _card_or_thumb(cards, f"ent-{p['type']}-{p['slug']}", ("", ""))
     head = HM.head(m.head_meta, p["path"],
                    V.head(p["head_title"], noindex, p["url"],
                           V.social(p["title"], p.get("description", ""), p["url"], "", m.site.title),
-                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""))
+                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""),
+                   *img, **kw)
     return _page("room/entity.html", V.entity_view(p, m, at, pack), at, head, [], pack)
 
 
-def _collections_index_page(m: Manifest, at: str, noindex: bool, pack: dict) -> str:
+def _collections_index_page(m: Manifest, at: str, noindex: bool, pack: dict,
+                            cards: dict | None = None) -> str:
     ix = m.collections["index"]
+    img, kw = _card_or_thumb(cards, "page-collections", ("", ""))
     head = HM.head(m.head_meta, ix["path"],
                    V.head(ix["head_title"], noindex, ix["url"],
-                          V.social(ix["title"], ix.get("lede", ""), ix["url"], "", m.site.title)))
+                          V.social(ix["title"], ix.get("lede", ""), ix["url"], "", m.site.title)),
+                   *img, **kw)
     return _page("room/collections.html", V.collections_index_view(m, at, pack), at, head,
                  [f"{at}assets/room-collections.js"], pack)
 
 
-def _collection_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict) -> str:
+def _share_image(doc: Document | None, m: Manifest) -> tuple[str, str]:
+    """(absolute URL, type) of a record's page thumbnail as the room publishes it (the name
+    _fingerprint gives it), for its share card; ("", "") when the record has none."""
+    path = V.thumb_path(doc) if doc else ""
+    if not path:
+        return "", ""
+    stem, _dot, ext = path.rpartition(".")
+    t = doc.index["thumb"]
+    return f"{m.site.base_url}{m.site.room_path}{stem}.{sha256(thumb_bytes(t))[:12]}.{ext}", t["mime"]
+
+
+def _first_with_thumb(p: dict, m: Manifest) -> Document | None:
+    """The first record of collection page `p` (in its order) that has a page thumbnail."""
+    by_slug = {d.slug: d for d in m.documents}
+    return next((by_slug[d["slug"]] for d in p["documents"]
+                 if d["slug"] in by_slug and V.thumb_path(by_slug[d["slug"]])), None)
+
+
+def _card_or_thumb(cards: dict | None, key: str, thumb: tuple[str, str]) -> tuple[tuple[str, str], dict]:
+    """The page's picture arguments for HM.head: its generated share card (features.share-cards:
+    1200x630 PNG, replacing the site logo's og:image tags) when it has one, else its thumbnail."""
+    card = (cards or {}).get(key)
+    if not card:
+        return thumb, {}
+    return (card["url"], "image/png"), {"width": SHARE_W, "height": SHARE_H, "alt": card["alt"],
+                                          "replace": True, "twitter_large": True}
+
+
+def _collection_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict,
+                     cards: dict | None = None) -> str:
     # The canonical and the JSON-LD name the live URL, as on a record page.
+    # Its share card shows the first record (in its order) that has a page thumbnail.
+    img, kw = _card_or_thumb(cards, f"col-{p['slug']}", _share_image(_first_with_thumb(p, m), m))
     head = HM.head(m.head_meta, p["path"],
                    V.head(p["head_title"], noindex, p["url"],
                           V.social(p["title"], p.get("blurb") or p.get("description", ""), p["url"], "", m.site.title),
-                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""))
+                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""),
+                   *img, **kw)
+    # The share button needs the script on every collection page, not only those with a search.
     return _page("room/collection.html", V.collection_view(p, m, at, pack), at, head,
-                 [f"{at}assets/room-collections.js"] if p.get("search") else [], pack)
+                 [f"{at}assets/room-collections.js"], pack)
+
+
+# --- share cards (pack features.share-cards; share_cards.py) --------------------------
+
+SHARE_W, SHARE_H = SC.SIZES["og"]
+
+
+def _share_cards_on(pack: dict, m: Manifest) -> bool:
+    return bool(pack.get("features", {}).get("share-cards")) and bool(getattr(m, "head_meta", None))
+
+
+def _share_cards(m: Manifest, pack: dict, root: Path) -> tuple[dict[str, bytes], dict[str, dict]]:
+    """({logical path: PNG bytes}, {card key: {url, alt}}) for every record and collection page.
+
+    Left: the site logo, the collection's stamp, the title; right: the record's (or the
+    collection's first record's) page thumbnail fitted without cropping, or the logo when
+    it has none. The URL names the file as _fingerprint will publish it (content hash), so
+    og:image is the final one and a changed title, logo or thumbnail is a new URL, which
+    is what makes Facebook scrape it again."""
+    s, ident = m.site, pack["identity"]
+    logo = (root / ident["logo"]["src"]).read_bytes() if ident.get("logo") else None
+    footer = (s.base_url + s.room_path).split("://", 1)[-1].rstrip("/")
+    site_name = ident.get("name") or s.title
+    pages = (getattr(m, "collections", None) or {}).get("pages", [])
+    of_doc: dict[str, dict] = {}
+    for p in pages:
+        for d in p["documents"]:
+            of_doc.setdefault(d["slug"], p)
+    files: dict[str, bytes] = {}
+    cards: dict[str, dict] = {}
+
+    def add(key: str, png: bytes, alt: str) -> None:
+        logical = SC.share_asset_name(*key.split("-", 1))
+        files[logical] = png
+        stem, _dot, ext = logical.rpartition(".")
+        cards[key] = {"url": f"{s.base_url}{s.room_path}{stem}.{sha256(png)[:12]}.{ext}", "alt": alt}
+
+    for p in pages:
+        first = _first_with_thumb(p, m)
+        count = (p.get("count") or "").split(",")[0]
+        png = SC.render_collection_card(
+            p["title"], stamp=p.get("stamp", ""), years=p.get("years", ""), count_label=count,
+            blurb=p.get("blurb") or p.get("description", ""), site_name=site_name, footer_label=footer,
+            logo_bytes=logo, thumb_bytes=thumb_bytes(first.index["thumb"]) if first else None)
+        add(f"col-{p['slug']}", png, f"{p['title']}: {count}" if count else p["title"])
+    for d in m.documents:
+        cp = of_doc.get(d.slug, {})
+        png = SC.render_document_card(
+            d.title, collection_label=cp.get("title", ""), stamp=cp.get("stamp", ""), agency=d.agency or "",
+            date=d.date or "", site_name=site_name, footer_label=footer, logo_bytes=logo,
+            thumb_bytes=thumb_bytes(d.index["thumb"]) if V.thumb_path(d) else None)
+        add(f"doc-{d.slug}", png, d.title + (f" ({cp['title']})" if cp.get("title") else ""))
+    c_ix = (getattr(m, "collections", None) or {}).get("index")
+    if c_ix:
+        c_count = f"{len(pages)} collections" if pages else ""
+        png = SC.render_collection_card(
+            # Not the page eyebrow ("Declassified collections"): the index holds modern
+            # public records too, and a share card travels without the page around it.
+            c_ix["title"], stamp="Public records & declassified files",
+            count_label=c_count, blurb=c_ix.get("lede", ""), site_name=site_name,
+            footer_label=footer, logo_bytes=logo)
+        add("page-collections", png, c_ix["title"])
+    for ep in (getattr(m, "entities", None) or {}).get("pages", []):
+        # An entity page carries its counts as stats (11 documents, 2 collections, ...).
+        e_count = " · ".join(f"{s_['figure']} {s_['label']}" for s_ in (ep.get("stats") or [])[:2])
+        png = SC.render_collection_card(
+            ep["title"], stamp=ep.get("eyebrow", "") or "Entity",
+            count_label=e_count, blurb=ep.get("description", ""),
+            site_name=site_name, footer_label=footer, logo_bytes=logo)
+        add(f"ent-{ep['type']}-{ep['slug']}", png, ep["title"])
+    seen_topics: set[str] = set()
+    for tp in (getattr(m, "topics", None) or {}).get("pages", []):
+        if tp["slug"] in seen_topics:
+            continue
+        seen_topics.add(tp["slug"])
+        png = SC.render_collection_card(
+            tp["title"], stamp=tp.get("eyebrow", "") or "Topic",
+            count_label=tp.get("subtitle", ""), site_name=site_name,
+            footer_label=footer, logo_bytes=logo)
+        add(f"topic-{tp['slug']}", png, tp["title"])
+    return files, cards
 
 
 def _topics_index_page(m: Manifest, at: str, noindex: bool, pack: dict) -> str:
@@ -355,12 +480,15 @@ def _topics_index_page(m: Manifest, at: str, noindex: bool, pack: dict) -> str:
     return _page("room/topics.html", V.topics_index_view(m, at, pack), at, head, [], pack)
 
 
-def _topic_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict) -> str:
+def _topic_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict,
+                cards: dict | None = None) -> str:
     # The canonical and the JSON-LD name the live URL; each /page/N/ is its own canonical, as live.
+    img, kw = _card_or_thumb(cards, f"topic-{p['slug']}", ("", ""))
     head = HM.head(m.head_meta, p["path"],
                    V.head(p["head_title"], noindex, p["url"],
                           V.social(p["title"], p["subtitle"], p["url"], "", m.site.title),
-                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""))
+                          V.jsonld(p["jsonld"]) if p.get("jsonld") else ""),
+                   *img, **kw)
     return _page("room/topic.html", V.topic_view(p, m, at, pack), at, head, [], pack)
 
 
@@ -401,7 +529,8 @@ def _exts(images: bool, theme: tuple[str, ...]) -> str:
 
 def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool = False,
               search_param: str = "", theme: tuple[str, ...] = (),
-              moved: list[tuple[str, str]] | tuple = ()) -> str:
+              moved: list[tuple[str, str]] | tuple = (),
+              html_cache: str = CACHE_HTML) -> str:
     # Thumbnails are hashed assets too; their extensions are named only in a room
     # that ships them, so a room without changes no byte. The same for machine text:
     # a .txt file is a page (the HTML cache policy) in UTF-8, as the site sends it.
@@ -430,7 +559,7 @@ def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool
         f'Header set Cache-Control "{CACHE_ASSET}"',
         "</FilesMatch>",
         '<FilesMatch "\\.(html|txt)$">' if text else '<FilesMatch "\\.html$">',
-        f'Header set Cache-Control "{CACHE_HTML}"',
+        f'Header set Cache-Control "{html_cache}"',
         "</FilesMatch>",
         *([f'Header always set Content-Security-Policy "{_policy(csp)}"'] if csp else []),
         "</IfModule>",
@@ -440,7 +569,8 @@ def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool
 
 def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, text: bool = False,
            search_param: str = "", topic_params: tuple[str, ...] = (), theme: tuple[str, ...] = (),
-           moved: list[tuple[str, str]] | tuple = ()) -> str:
+           moved: list[tuple[str, str]] | tuple = (),
+           html_cache: str = CACHE_HTML) -> str:
     """The .htaccess's rules for an nginx host (pack `nginx.root`, site A's $SITE_A_HOST).
 
     One location the site's server block includes. A file the room has is served
@@ -461,7 +591,7 @@ def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, te
         # rewrite...last is one of the two things that are safe inside `if` in a location.
         return [f'    location ~ "{path_re}" {{',
                 f'        if ($args ~ "(^|&){param}=") {{ rewrite ^ /index.php last; }}',
-                *headers(CACHE_HTML),
+                *headers(html_cache),
                 "        try_files $uri $uri/ /index.php?$args;",
                 "    }"]
 
@@ -485,7 +615,7 @@ def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, te
         *(line for p in topic_params
           for line in handoff(f"^{q}topics/[^/]+/(page/[0-9]+/)?(index\\.html)?$", p)),
         '    location ~ "(/|\\.html|\\.txt)$" {',
-        *headers(CACHE_HTML),
+        *headers(html_cache),
         "        try_files $uri $uri/ /index.php?$args;",
         "    }",
         "    try_files $uri $uri/ /index.php?$args;",
@@ -494,7 +624,8 @@ def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, te
     ])
 
 
-def _pages_headers(at: str, csp: bool | str = False, site: str = "") -> str:
+def _pages_headers(at: str, csp: bool | str = False, site: str = "",
+                   html_cache: str = CACHE_HTML) -> str:
     """The room's header rules for Cloudflare Pages (pack `host`).
 
     Pages has no .htaccess and no nginx: it reads one root `_headers` file, 100
@@ -520,7 +651,7 @@ def _pages_headers(at: str, csp: bool | str = False, site: str = "") -> str:
     """
     rules = [
         f"{at}*",
-        f"  Cache-Control: {CACHE_HTML}",
+        f"  Cache-Control: {html_cache}",
         *([f"  Content-Security-Policy: {_policy(csp)}"] if csp else []),
         "",
         f"{at}assets/*",
@@ -669,6 +800,8 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
     if any(d.is_snapshot for d in m.documents) and not pack.get("features", {}).get("web-archive"):
         raise ValueError("snapshot records require pack features.web-archive")
     text_docs = [d for d in m.documents if PT.on(d, pack)]
+    html_cache = pack.get("html_cache") or CACHE_HTML
+    share_files, cards = _share_cards(m, pack, root) if _share_cards_on(pack, m) else ({}, {})
     files: dict[str, bytes] = {
         "assets/rr-config.js": _config(at, m.passages["api"] if m.passages else "",
                                         any(d.snapshot.get("kind") == "wacz" for d in m.documents)).encode(),
@@ -676,16 +809,19 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
     }
     if pack.get("host") == "cloudflare-pages":
         files[HEADERS_ROOM] = _pages_headers(at, _pack_csp(pack),
-                                             pack["identity"]["site"]).encode()
+                                             pack["identity"]["site"],
+                                             html_cache=html_cache).encode()
     for d in m.documents:
         if V.thumb_path(d):
             files[V.thumb_path(d)] = thumb_bytes(d.index["thumb"])
+    files.update(share_files)
     search = S.enabled(pack)
     files.update({path: data for path, data in theme.values()})
     read_aloud = bool(pack.get("features", {}).get("read-aloud")) and any(V.read_aloud_on(d, pack) for d in m.documents)
     seam = T.seam_on(pack) and any(_has_mount(d) for d in m.documents)
     files["assets/room.css"] = (_fonts_css(pack, pack.get(V.THEME_URLS, {}))
                                 + R.ROOM_CSS + R.chrome_css(pack) + (R.SEARCH_CSS if search else "")
+                                + (R.SEARCH_GENEROUS_CSS if S.generous(pack) else "")
                                 + (R.ENTITIES_CSS if m.entities else "") + (R.BROWSE_CSS if facet_pages else "")
                                 + (R.COLLECTIONS_CSS if m.collections else "")
                                 + (R.TOPICS_CSS if m.topics else "")
@@ -711,6 +847,9 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
         files["assets/room-pager.js"] = R.pager_js(V.page_size(pack)).encode()
     if search:
         files["assets/room-search.js"] = R.ROOM_SEARCH_JS.encode()
+        if S.generous(pack):
+            files["assets/room-search-tiers.js"] = R.ROOM_SEARCH_TIERS_JS.encode()
+            files[S.VOCAB] = S.vocab_json(m, at)
         # Pagefind names its own files (content hashes inside pagefind/); they are
         # not fingerprinted again, or its loader could not find them.
         files.update(S.index_files(m, at, indexer))
@@ -728,21 +867,21 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
         if m.entities["index"]:
             files[m.entities["index"]["path"] + "index.html"] = _entity_index_page(m, at, noindex, pack).encode()
         for p in m.entities["pages"]:
-            files[p["path"] + "index.html"] = _entity_page(p, m, at, noindex, pack).encode()
+            files[p["path"] + "index.html"] = _entity_page(p, m, at, noindex, pack, cards).encode()
     for f in (m.machine_text or {}).get("files", []):
         files[f["path"]] = f["text"].encode()
     if m.collections:
         if m.collections["index"]:
-            files[m.collections["index"]["path"] + "index.html"] = _collections_index_page(m, at, noindex, pack).encode()
+            files[m.collections["index"]["path"] + "index.html"] = _collections_index_page(m, at, noindex, pack, cards).encode()
         for p in m.collections["pages"]:
-            files[p["path"] + "index.html"] = _collection_page(p, m, at, noindex, pack).encode()
+            files[p["path"] + "index.html"] = _collection_page(p, m, at, noindex, pack, cards).encode()
     if m.topics:
         if m.topics["index"]:
             files[m.topics["index"]["path"] + "index.html"] = _topics_index_page(m, at, noindex, pack).encode()
         for p in m.topics["pages"]:
-            files[p["path"] + "index.html"] = _topic_page(p, m, at, noindex, pack).encode()
+            files[p["path"] + "index.html"] = _topic_page(p, m, at, noindex, pack, cards).encode()
     for d in m.documents:
-        files[f"{d.slug}/index.html"] = _doc_page(d, m, at, noindex, pack).encode()
+        files[f"{d.slug}/index.html"] = _doc_page(d, m, at, noindex, pack, cards).encode()
         if PT.on(d, pack):
             files[PT.text_path(d) + "index.html"] = _text_page(d, m, at, noindex, pack).encode()
             files[PT.txt_path(d)] = PT.txt(d, f"{m.site.base_url}{m.site.room_path}{d.slug}/").encode()
@@ -765,6 +904,16 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
             if d.relations:
                 pages["relations"] = list(d.relations)
             files[f"{d.slug}/pages.json"] = (json.dumps(pages, ensure_ascii=False, sort_keys=True) + "\n").encode()
+        elif d.is_text_only and d.search_text:
+            pages_list = [{"n": 1, "provenance": "text", "text": d.search_text}]
+            pages = {"schema_version": m.schema_version, "slug": d.slug, "total": 1, "pages": pages_list}
+            if d.provenance:
+                pages["provenance"] = d.provenance
+            if d.lang:
+                pages["lang"] = d.lang
+            if d.relations:
+                pages["relations"] = list(d.relations)
+            files[f"{d.slug}/pages.json"] = (json.dumps(pages, ensure_ascii=False, sort_keys=True) + "\n").encode()
     if m.passages:
         files["citations.json"] = (json.dumps(PS.citations_json(m.passages), ensure_ascii=False,
                                               sort_keys=True) + "\n").encode()
@@ -772,14 +921,15 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
     # its page and does serve its target (redirects.py).
     moved, skipped = RD.active(m.redirects, files)
     skipped = list(m.redirect_notes) + skipped
-    files[HTACCESS] = _htaccess(at, any(V.thumb_path(d) for d in m.documents),
+    files[HTACCESS] = _htaccess(at, any(V.thumb_path(d) for d in m.documents) or bool(share_files),
                                 _pack_csp(pack), bool(m.machine_text) or bool(text_docs),
-                                _search_handoff(m, at, pack), theme_exts, moved).encode()
+                                _search_handoff(m, at, pack), theme_exts, moved,
+                                html_cache=html_cache).encode()
     if pack.get("nginx"):
-        files[NGINX] = _nginx(at, pack["nginx"]["root"], any(V.thumb_path(d) for d in m.documents),
+        files[NGINX] = _nginx(at, pack["nginx"]["root"], any(V.thumb_path(d) for d in m.documents) or bool(share_files),
                               _pack_csp(pack), bool(m.machine_text) or bool(text_docs),
                               _search_handoff(m, at, pack), _topic_handoffs(m, at, pack), theme_exts,
-                              moved).encode()
+                              moved, html_cache=html_cache).encode()
     files, assets = _fingerprint(files, at)
     lock = {"roomkit": ROOMKIT_VERSION,
             "schema": m.schema_version,

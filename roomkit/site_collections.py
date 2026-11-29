@@ -212,7 +212,7 @@ def _index(ix: dict, pages: dict[str, str] | None, problems: list[str]) -> None:
                     problems.append(f"{where} lists {card['slug']!r} twice")
                 seen.add(card["slug"])
                 _strings(card, ("count",), f"{where} {card['slug']}", problems, optional=False)
-                _optional_text(card, ("code", "blurb", "years", "match"), f"{where} {card['slug']}", problems)
+                _optional_text(card, ("code", "stamp", "blurb", "years", "match"), f"{where} {card['slug']}", problems)
                 ct = card.get("tags", [])
                 if not (isinstance(ct, list) and all(isinstance(t, str) for t in ct)):
                     problems.append(f"{where} {card['slug']}: tags is not a list of text")

@@ -40,6 +40,14 @@ can download, and the FBI files' search_text carries the SSNs of the people
 they watched (2026-10-14: 36 in 16 records; page text had none). Nobody
 searches by one, the search text is never shown, and the PDFs are untouched.
 
+Generous search (pack `search_generous`, off unless the pack says so; needs corpus-search).
+When the strict search finds too little the finder falls back through filler-tolerant,
+partial and fuzzy tiers (templates/room/room-search-tiers.js). The room then also ships
+`assets/search-vocab.json`: the vocabulary the fuzzy tier corrects against, and the civic
+synonym table. It is built by `vocab_terms()` from `records()`, so it holds only words of
+already-indexed public text, after the masking above, and only whole alphabetic words (no
+token with a digit, so no number pattern, a Social Security number included, can be in it).
+
 Refusals: a pack that turns the feature on without the pinned Pagefind
 installed fails the build with the install command. Nothing falls back to a
 build without search.
@@ -52,6 +60,8 @@ import json
 import re
 import subprocess
 import tempfile
+import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from html import escape
 from pathlib import Path
@@ -164,12 +174,27 @@ def expand_civic_query(query: str, thesaurus: dict[str, list[str]] | None = None
 
 
 
+VOCAB = "assets/search-vocab.json"  # logical path; build fingerprints it
+VOCAB_MAX_TERMS = 12000  # size cap: the file is fetched only when a search needs the fuzzy tier
+VOCAB_WORD = (3, 24)  # whole alphabetic words of this many letters
+DEFAULT_MIN_STRICT = 5  # strict hits at or above which the finder does not fall back
+
+
 class SearchError(ValueError):
     """The index cannot be built as asked."""
 
 
 def enabled(pack: dict) -> bool:
     return bool(pack.get("features", {}).get(FEATURE))
+
+
+def generous(pack: dict) -> int:
+    """The finder's `minStrict` when the pack turns generous search on (and corpus search is
+    on), else 0. `search_generous` is true, or {"min_strict": N}."""
+    v = pack.get("search_generous")
+    if not v or not enabled(pack):
+        return 0
+    return int(v.get("min_strict", DEFAULT_MIN_STRICT)) if isinstance(v, dict) else DEFAULT_MIN_STRICT
 
 
 def mask_sensitive(text: str, replacement: str = "") -> str:
@@ -205,6 +230,52 @@ def records(m: Manifest, at: str) -> list[dict]:
             "text": _masked(d.search_text),
         })
     return out
+
+
+def _words(text: str) -> set[str]:
+    """The distinct whole alphabetic words of a text, lowercased. A run with a digit in it
+    (an identifier, a number, a masked pattern) is not a word and yields nothing."""
+    lo, hi = VOCAB_WORD
+    folded = unicodedata.normalize("NFC", text.casefold())
+    return {t for t in re.split(r"[\W_]+", folded) if lo <= len(t) <= hi and t.isalpha()}
+
+
+def vocab_terms(recs: list[dict], max_terms: int = VOCAB_MAX_TERMS) -> list[tuple[str, int]]:
+    """(word, records holding it), most frequent first, for the fuzzy tier.
+
+    Words of a record's own fields (title, agency, group, summary, citation, notes, facet
+    values, vendors) always come first, whatever their count; then words of the full text
+    (page text, search_text) held by at least two records, most frequent first, up to the cap.
+    Built from `records()`, so already masked."""
+    meta_df: Counter = Counter()
+    body_df: Counter = Counter()
+    for r in recs:
+        meta = [r.get(k, "") for k in ("title", "summary", "citation", "agency", "group", "notes")]
+        meta += [v for v in r.get("facets", {}).values() if isinstance(v, str)]
+        meta += [v for vs in r.get("multi", {}).values() for v in vs]
+        mw = _words(" ".join(meta))
+        bw = _words(" ".join([p["text"] for p in r.get("pages", [])] + [r.get("text", "")])) - mw
+        meta_df.update(mw)
+        body_df.update(bw)
+
+    def order(c):
+        return sorted(c.items(), key=lambda kv: (-kv[1], kv[0]))
+
+    chosen = {w: n + body_df.get(w, 0) for w, n in order(meta_df)[:max_terms]}
+    for w, n in order(body_df):
+        if len(chosen) >= max_terms:
+            break
+        if n >= 2 and w not in chosen:
+            chosen[w] = n
+    return sorted(chosen.items(), key=lambda kv: (-kv[1], kv[0]))
+
+
+def vocab_json(m: Manifest, at: str, max_terms: int = VOCAB_MAX_TERMS) -> bytes:
+    """assets/search-vocab.json: {v, terms, freq, civic}. Terms and counts are parallel
+    arrays, most frequent first; civic is the synonym table (CIVIC_ACRONYM_SYNONYMS)."""
+    terms = vocab_terms(records(m, at), max_terms)
+    doc = {"v": 1, "terms": [t for t, _ in terms], "freq": [n for _, n in terms], "civic": CIVIC_ACRONYM_SYNONYMS}
+    return (json.dumps(doc, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n").encode()
 
 
 def _e(s: str) -> str:

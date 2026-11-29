@@ -110,3 +110,18 @@ def test_build_refuses_a_bad_site_pack_and_writes_nothing(tmp_path, capsys):
     assert cli.main(["build", "--manifest", str(_write(tmp_path, _manifest())), "--out", str(out),
                      "--site-pack", str(bad)]) == 2
     assert "ink on surface is 1.00:1" in capsys.readouterr().err and not out.exists()
+
+
+def test_pack_optional_notes_labels_render_when_set():
+    from roomkit.manifest import parse
+    from tests.roomkit.test_roomkit import _doc, _manifest
+
+    data = _manifest()
+    _doc(data)["display"] = {"notes": "Intake note."}
+    p = _pack()
+    p["labels"]["notes_heading"] = "Collection notes"
+    p["labels"]["notes_hint"] = "Added at intake."
+    assert _problems(p) == []
+    html = B.render(parse(data), pack=p)["camera-contract/index.html"].decode()
+    assert '<h2 id="room-notes-h">Collection notes</h2>' in html
+    assert '<p class="room__notes-hint">Added at intake.</p>' in html

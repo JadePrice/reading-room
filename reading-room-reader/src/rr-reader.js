@@ -22,7 +22,7 @@
     // is what people get. Modules replace the container's contents on mount;
     // the loader keeps a copy of the block and fail() puts it back.
 
-    var VERSION = '0.12.2';
+    var VERSION = '0.12.3';
     var config = window.rrReaderConfig || {};
     var registry = [];
     var fallbacks = {};   // data-reader-id -> pristine copy of [data-reader-fallback]

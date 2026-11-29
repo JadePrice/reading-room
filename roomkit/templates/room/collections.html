@@ -46,7 +46,7 @@
 <ul class="room__ccards" aria-labelledby="room-cgroup-{{ g.id }}">
 {% for it in g.collections %}
 <li class="room__panel room__ccard" data-room-collection="{{ it.slug }}" data-room-match="{{ it.match }}" data-room-tags="{{ it.tags }}" data-room-year="{{ it.year }}">
-{%- if it.code %}<span class="room__ccode" aria-hidden="true">{{ it.code }}</span>{% endif %}
+{%- if it.code or it.stamp %}<span class="room__ccard-top">{% if it.code %}<span class="room__ccode" aria-hidden="true">{{ it.code }}</span>{% endif %}{% if it.stamp %}<span class="room__stamp">{{ it.stamp }}</span>{% endif %}</span>{% endif %}
 <h4><a href="{{ it.url }}">{{ it.title }}</a></h4>
 {%- if it.blurb %}<p class="room__blurb">{{ it.blurb }}</p>{% endif %}
 <p class="room__ccard-foot">{% if it.years %}<span class="room__cyears">{{ it.years }}</span> {% endif %}<span class="room__ccount">{{ it.count }}</span></p></li>

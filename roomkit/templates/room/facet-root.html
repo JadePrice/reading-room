@@ -9,6 +9,6 @@
 <p class="room__head-link"><a href="{{ at }}">All records</a></p>
 </header>
 <nav class="room__jump room__browse" aria-label="{{ froot.title }}"><ul>
-{%- for v in froot["values"] %}<li><a href="{{ v.url }}">{{ v.label }} <span class="room__section-n">{{ v.count }}</span></a></li>{% endfor %}</ul></nav>
+{%- for v in froot["values"] %}<li><a href="{{ v.url }}">{{ v.label }} <span class="room__section-n"><span class="room__sr">(</span>{{ v.count }}<span class="room__sr">)</span></span></a></li>{% endfor %}</ul></nav>
 </div>
 </main>

@@ -189,13 +189,72 @@ def parse(raw: object, base_url: str, room_path: str, served: set[str]) -> tuple
                                      "schema": _graph_json(site["schema"]) if site.get("schema") else ""}}, []
 
 
-def head(block: dict | None, path: str, room_head: dict) -> dict:
+IMAGE_KEYS = ("og:image", "og:image:width", "og:image:height", "og:image:type", "og:image:alt")
+
+
+def own_image(
+    meta: list,
+    image: str,
+    mime: str = "",
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    alt: str = "",
+    replace: bool = False,
+    twitter_large: bool = False,
+) -> list:
+    """The meta with the page's own picture ahead of the site's (or replacing it when replace=True).
+
+    Every route resolves to the one `library` page, so the og:image the exporter wrote is that
+    page's (the site logo) on every record and collection, and a share card names nothing.
+    A page with a picture of its own (a record's first page, index.thumb; a collection's first
+    record's) puts it first, where a share card takes its picture from; the site's image follows
+    with its own width, height and type, for a reader that cannot use the first (the page's is
+    WebP). When `replace=True` (e.g. generated 1200x630 PNG share cards), the old og:image* and
+    twitter:image tags are replaced cleanly so mismatched logo dimensions are not left behind."""
+    if not image:
+        return meta
+    mine = [("property", "og:image", image)]
+    if width is not None:
+        mine.append(("property", "og:image:width", str(width)))
+    if height is not None:
+        mine.append(("property", "og:image:height", str(height)))
+    if mime:
+        mine.append(("property", "og:image:type", mime))
+    if alt:
+        mine.append(("property", "og:image:alt", alt))
+    if not replace:
+        at = next((i for i, t in enumerate(meta) if t[1] in IMAGE_KEYS), len(meta))
+        return [*meta[:at], *mine, *meta[at:]]
+    strip_keys = set(IMAGE_KEYS) | {"twitter:image"}
+    first_idx = next((i for i, t in enumerate(meta) if t[1] in IMAGE_KEYS), None)
+    filtered = [t for t in meta if t[1] not in strip_keys]
+    at = sum(1 for t in meta[:first_idx] if t[1] not in strip_keys) if first_idx is not None else len(filtered)
+    out = [*filtered[:at], *mine, *filtered[at:]]
+    if twitter_large:
+        card_idx = next((i for i, t in enumerate(out) if t[1] == "twitter:card"), None)
+        if card_idx is not None:
+            out[card_idx] = ("name", "twitter:card", "summary_large_image")
+        else:
+            out.append(("name", "twitter:card", "summary_large_image"))
+    card_pos = next((i for i, t in enumerate(out) if t[1] == "twitter:card"), None)
+    tw_img = ("name", "twitter:image", image)
+    if card_pos is not None:
+        out.insert(card_pos + 1, tw_img)
+    else:
+        out.append(tw_img)
+    return out
+
+
+def head(block: dict | None, path: str, room_head: dict, image: str = "", mime: str = "", **image_kw) -> dict:
     """The page's head dict (view.head) with the site's own under "wp", when the block has the
-    page: its title and meta, and the site-wide robots and Yoast graph (`site`; "" without)."""
+    page: its title and meta, and the site-wide robots and Yoast graph (`site`; "" without).
+    `image` (an absolute URL) and its `mime` are the page's own picture (own_image)."""
     page = (block or {}).get("pages", {}).get(path)
     if not page:
         return room_head
     site = block.get("site") or {}
+    page = {**page, "meta": own_image(page["meta"], image, mime, **image_kw)}
     return {**room_head, "wp": {**page, "robots": site.get("robots", ""),
                                 "schema": page.get("schema", site.get("schema", "")), "schema_class": SCHEMA_CLASS}}
 
@@ -248,15 +307,21 @@ class _Head(HTMLParser):
 
 
 def read_head(html: str) -> dict:
-    """{title, description, canonical, robots, schema, og: {key: [values in order]}} from a page's
-    <head>; schema is each Yoast graph parsed (a graph that is not JSON is kept as its text)."""
+    """{title, description, canonical, robots, schema, og: {key: [values in order]}, twitter, article}
+    from a page's <head>; schema is each Yoast graph parsed (a graph that is not JSON is kept as its text)."""
     p = _Head()
     p.feed(html.split("</head>", 1)[0] + "</head>")
     desc = [v for k, v in p.meta if k == "description"]
     og: dict[str, list[str]] = {}
+    twitter: dict[str, str] = {}
+    article: dict[str, str] = {}
     for k, v in p.meta:
         if k.startswith("og:"):
             og.setdefault(k, []).append(v)
+        elif k.startswith("twitter:"):
+            twitter.setdefault(k, v)
+        elif k.startswith("article:"):
+            article.setdefault(k, v)
     schema = []
     for g in p.graphs:
         try:
@@ -264,7 +329,8 @@ def read_head(html: str) -> dict:
         except ValueError:
             schema.append(g)
     return {"title": p.title, "description": desc, "canonical": p.canonical,
-            "robots": [v for k, v in p.meta if k == "robots"], "schema": schema, "og": og}
+            "robots": [v for k, v in p.meta if k == "robots"], "schema": schema, "og": og,
+            "twitter": twitter, "article": article}
 
 
 FIELDS = ("title", "description", "canonical", "robots", "schema", "og")

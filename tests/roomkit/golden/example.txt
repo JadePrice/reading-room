@@ -18,7 +18,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Not found | Reading Room</title>
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -61,7 +61,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 </body>
 </html>
 
-=== assets/room-search.614f485a8d05.js ===
+=== assets/room-search.00dacac49c67.js ===
 (function () {
   "use strict";
   // The index's finder when the pack turns corpus search on (search.py). Text is
@@ -108,6 +108,12 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       .slice(0, TERMS[1]).join(" ");
   }
   window.roomSearchQuery = pagefindQuery;
+  // Generous search (pack search_generous; room-search-tiers.js): with the attribute and the
+  // script both present, a strict search that finds fewer than GEN records falls back through
+  // the tiers. Otherwise nothing below changes.
+  var GEN = parseInt(finder.getAttribute("data-room-generous") || "0", 10);
+  var VOCAB = finder.getAttribute("data-room-vocab");
+  var TIERS = GEN > 0 && window.roomSearchTiers ? window.roomSearchTiers : null;
   // The site's other half (site A, with search_terms): a record whose row text holds the
   // whole query, as typed, is a hit too (site-a-reading-room.js matches(): data-search
   // indexOf(q)). Those come first, in list order, then the word hits in Pagefind's order.
@@ -283,7 +289,23 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     });
     return drawing;
   }
-  function showResults(found, my) {
+  // The honest line above the results when they come from a fallback tier. It sits inside
+  // the count's live region, so a screen reader hears it with the count.
+  function showNotice(info, text) {
+    var parts = TIERS && info ? TIERS.message(info, text) : [];
+    if (!parts.length) { return; }
+    var n = el("span", "room__notice");
+    n.setAttribute("data-room-notice", "");
+    parts.forEach(function (p) {
+      if (typeof p === "string") { n.appendChild(document.createTextNode(p)); return; }
+      var a = el("a", "", p.text);
+      a.href = "?q=" + encodeURIComponent(p.q);
+      a.addEventListener("click", function (e) { e.preventDefault(); q.value = p.q; remember(p.q); run(true); });
+      n.appendChild(a);
+    });
+    count.appendChild(n);
+  }
+  function showResults(found, my, info, text) {
     hits = found; drawn = 0; drawing = Promise.resolve();
     list.textContent = "";
     sections.forEach(function (sec) { sec.hidden = true; });
@@ -292,6 +314,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     results.hidden = !found.length;
     if (empty) { empty.hidden = found.length > 0; }
     count.textContent = found.length + " of " + total + " " + noun() + " match";
+    if (found.length) { showNotice(info, text); }
     if (window.roomPager) { window.roomPager.off(); }
     return drawMore(my);
   }
@@ -321,10 +344,10 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 
   // Pagefind's hits for the words, and with search_terms the cards holding the whole
   // query first (each once). `keep` is the card filter the controls set.
-  function textHits(pf, text, words, filters, keep) {
+  function textHits(pf, text, words, filters, keep, noPhrase) {
     return pf.search(words, { filters: filters }).then(function (res) {
       var found = (res && res.results) || [];
-      if (!TERMS[0]) { return found; }
+      if (!TERMS[0] || noPhrase) { return found; }
       var first = phraseHits(text, keep);
       if (!first.length) { return found; }
       return resultUrls().then(function (urls) {
@@ -334,14 +357,66 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       });
     });
   }
+  // The query's words for the tiers: the site's reading of it when the pack has one, else
+  // every letter-or-digit run (at least 2 characters), the first 8.
+  function tierWords(text) {
+    if (TERMS[0]) { return pagefindQuery(text).split(" ").filter(Boolean); }
+    return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(function (t) { return t.length >= 2; }).slice(0, 8);
+  }
+  var vocabLoading = null;
+  function vocab() {
+    if (!vocabLoading) {
+      vocabLoading = (VOCAB ? window.fetch(VOCAB).then(function (r) { return r.ok ? r.json() : null; }) : Promise.resolve(null))
+        .catch(function () { return null; });
+    }
+    return vocabLoading;
+  }
+  // The tiers (room-search-tiers.js) over this room's index. Resolves { found, info }:
+  // the hits as the page lists them, and what happened, for the notice. `phrase` false
+  // leaves out the whole-query card hits, as the eval's index mode does.
+  function tiered(pf, text, filters, keep, opts) {
+    return resultUrls().then(function (urls) {
+      var strictQ = pagefindQuery(text);
+      var key = function (r) { return r.slug || slugOf(urls[r.id]) || r.id; };
+      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, r: r }; }); };
+      var search = function (qs) { return pf.search(qs, { filters: filters }).then(function (res) { return entries((res && res.results) || []); }); };
+      return TIERS.run({
+        words: tierWords(text), minStrict: GEN, maxTier: opts.maxTier,
+        hasFilters: Object.keys(filters).length > 0,
+        strict: function () { return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(entries); },
+        search: search,
+        exists: function (w) { return pf.search(w).then(function (res) { return !!(res && res.results && res.results.length); }); },
+        vocab: vocab,
+        tokens: function (t) { return tierWords(t); }
+      }).then(function (r) { return { found: r.entries.map(function (e) { return e.r; }), info: r.info }; });
+    });
+  }
   // What a search for `text` lists, unfiltered, as URLs: for search_parity.py.
   window.roomSearchHits = function (text) {
     return engine().then(function (pf) {
       var words = pagefindQuery(text);
       if (!pf || !words) { return []; }
-      return textHits(pf, text, words, {}, function () { return true; })
-        .then(function (rs) { return Promise.all(rs.map(function (r) { return r.data(); })); })
+      var job = TIERS ? tiered(pf, text, {}, function () { return true; }, { phrase: true })
+                      : textHits(pf, text, words, {}, function () { return true; }).then(function (found) { return { found: found }; });
+      return job.then(function (r) { return Promise.all(r.found.map(function (x) { return x.data(); })); })
         .then(function (ds) { return ds.map(function (d) { return d.url; }); });
+    });
+  };
+  // The same hits as record slugs, with no fragment loaded, and the tier that listed them:
+  // for the eval (roomkit/evals). opts.maxTier stops the tiers early; opts.phrase
+  // (default false) adds the whole-query card hits.
+  window.roomSearchSlugs = function (text, opts) {
+    opts = opts || {};
+    return engine().then(function (pf) {
+      var words = pagefindQuery(text);
+      if (!pf || !words) { return { slugs: [], tier: 0, strict: 0 }; }
+      var all = function () { return true; };
+      var job = TIERS ? tiered(pf, text, {}, all, { phrase: !!opts.phrase, maxTier: opts.maxTier })
+                      : textHits(pf, text, words, {}, all, !opts.phrase).then(function (found) { return { found: found, info: { tier: 0, strict: found.length } }; });
+      return Promise.all([job, resultUrls()]).then(function (x) {
+        return { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
+                 tier: x[0].info.tier, strict: x[0].info.strict };
+      });
     });
   };
 
@@ -356,8 +431,13 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       if (!pf) { showCards(text.toLowerCase().split(/\s+/).filter(Boolean)); return; }
       var words = pagefindQuery(text);
       if (!words) { showCards([text.toLowerCase()]); return; }
-      return textHits(pf, text, words, pagefindFilters(), R.passes).then(sorted).then(function (found) {
-        if (my === token) { return showResults(found, my); }
+      var filters = pagefindFilters();
+      var job = TIERS ? tiered(pf, text, filters, R.passes, { phrase: true })
+                      : textHits(pf, text, words, filters, R.passes).then(function (found) { return { found: found }; });
+      return job.then(function (r) {
+        return sorted(r.found).then(function (found) {
+          if (my === token) { return showResults(found, my, r.info, text); }
+        });
       });
     });
   }
@@ -687,7 +767,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
   run(false);
 }());
 
-=== assets/room.5c58cd70651c.css ===
+=== assets/room.9186c403f7d5.css ===
 /* roomkit shared reading-room styles. Tokens come from the site's theme. */
 #room-content{--room-page-bg:transparent;--room-page-ink:#1d1b18;--room-page-ink-soft:#5b5650;--room-page-link:#1f4e8c;
 --room-surface:#fff;--room-surface-sunk:#f4f2ee;--room-ink:#1d1b18;--room-ink-soft:#57524b;--room-rule:#d9d4cc;
@@ -757,6 +837,13 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__btn:hover{text-decoration:underline}
 #room-content .room__cite-text{font-size:.92rem;color:var(--room-ink);padding:10px 12px;border-left:3px solid var(--room-rule);background:var(--room-surface-sunk);border-radius:0 6px 6px 0;overflow-wrap:anywhere;margin-bottom:10px}
 #room-content .room__cite-copy[data-copied="1"]{border-color:var(--room-link);color:var(--room-link)}
+#room-content .room__cite-switcher{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+#room-content .room__cite-tab{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--room-rule);border-radius:var(--room-radius-pill,9999px);background:transparent;color:var(--room-ink-soft);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
+#room-content .room__cite-tab:hover{color:var(--room-ink);border-color:var(--room-ink-soft)}
+#room-content .room__cite-tab[aria-selected="true"]{background:var(--room-surface-sunk);color:var(--room-ink);border-color:var(--room-link);font-weight:700}
+#room-content .room__cite-tab:focus-visible{outline:2px solid var(--room-focus);outline-offset:2px}
+#room-content .room__cite-noscript{margin-bottom:10px;font-size:.9rem}
+#room-content .room__cite-noscript p{margin:4px 0}
 #room-content .room__blurb{font-size:.85rem;color:var(--room-ink-soft);margin:-6px 0 10px}
 #room-content .room__chips{display:flex;flex-wrap:wrap;gap:6px}
 #room-content .room__links{display:grid;gap:8px}
@@ -767,6 +854,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__item-kind{font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;color:var(--room-ink-soft)}
 #room-content .room__item-quote{flex-basis:100%;font-size:.8rem;font-style:italic;color:var(--room-ink-soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #room-content .room__item-meta{flex-basis:100%;font-size:.8rem;color:var(--room-ink-soft)}
+#room-content .room__notes-hint{color:var(--room-ink-soft);font-size:.88rem;margin:0 0 .5rem}
 #room-content .room__notes{font-size:.95rem;overflow-wrap:anywhere}
 #room-content .room__panel,#room-content .room__lede,#room-content .room__card{overflow-wrap:anywhere}
 #room-content .room__view-note{font-size:.85rem;color:var(--room-ink-soft);margin-top:10px}
@@ -1372,7 +1460,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
 whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
 <meta property="og:image" content="https://example.test/thumb/big.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1494,7 +1582,7 @@ Three &amp; &lt;four&gt;</p>
 <meta property="og:description" content="The contract.">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{"@type": "DigitalDocument", "name": "<\/script><script>alert(1)"}</script>
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1628,7 +1716,7 @@ Line two</p>
 <meta property="og:title" content="Data Dump">
 <meta property="og:url" content="https://example.test/reading-room/data-dump/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1719,7 +1807,7 @@ Line two</p>
 <meta name="description" content="Browse.">
 <meta property="og:description" content="Browse.">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1767,24 +1855,24 @@ Line two</p>
 <p class="room__jump-label">Go to a department</p><ul><li><a href="#test-agency">Test Agency</a></li><li><a href="#second-agency">Second Agency</a></li><li><a href="#other-records">Other records</a></li><li><a href="#third-agency">Third Agency</a></li></ul></nav>
 <div class="room__groups room__groups--cards">
 <section class="room__section" id="test-agency" aria-labelledby="test-agency-h" data-room-section>
-<h2 id="test-agency-h" class="room__section-h">Test Agency <span class="room__section-n">2</span></h2>
+<h2 id="test-agency-h" class="room__section-h">Test Agency <span class="room__section-n"><span class="room__sr">(</span>2<span class="room__sr">)</span></span></h2>
 <ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="camera contract the contract. test agency test agency january 31, 2026 contract 12 pages 2026" data-room-group="Test Agency" data-room-f-year="2026"><a class="room__thumb" href="/reading-room/camera-contract/" tabindex="-1" aria-hidden="true"><img src="https://example.test/t.png" alt="" loading="lazy" decoding="async" width="116" height="150"></a><div class="room__card-body"><p class="room__card-date"><time datetime="2026-01-31">January 31, 2026</time></p><h3 class="room__card-title"><a href="/reading-room/camera-contract/">Camera Contract</a></h3><p class="room__card-meta">Contract &middot; 12 pages</p><p class="room__card-summary">The contract.</p></div></li><li class="room__card" data-room-text="site photo test agency 2024" data-room-group="Test Agency" data-room-f-year="2024"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/reading-room/site-photo/">Site Photo</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="second-agency" aria-labelledby="second-agency-h" data-room-section>
-<h2 id="second-agency-h" class="room__section-h">Second Agency <span class="room__section-n">1</span></h2>
+<h2 id="second-agency-h" class="room__section-h">Second Agency <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
 <ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="big report: “quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café a summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;. o&#x27;brien &amp; sons second agency june 2025 report 2025" data-room-group="Second Agency" data-room-f-year="2025"><div class="room__card-body"><p class="room__card-date"><time datetime="2025-06">June 2025</time></p><h3 class="room__card-title"><a href="/reading-room/big-report/">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</a></h3><p class="room__card-meta">Report</p><p class="room__card-summary">A  summary	with   odd
 whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 </section>
 <section class="room__section" id="empty-agency" aria-labelledby="empty-agency-h" data-room-section>
-<h2 id="empty-agency-h" class="room__section-h">Empty Agency <span class="room__section-n">0</span></h2>
+<h2 id="empty-agency-h" class="room__section-h">Empty Agency <span class="room__section-n"><span class="room__sr">(</span>0<span class="room__sr">)</span></span></h2>
 <p class="room__section-empty">No records have been released for this agency yet.</p>
 </section>
 <section class="room__section" id="other-records" aria-labelledby="other-records-h" data-room-section>
-<h2 id="other-records-h" class="room__section-h">Other records <span class="room__section-n">1</span></h2>
+<h2 id="other-records-h" class="room__section-h">Other records <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
 <ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="data dump" data-room-group=""><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/reading-room/data-dump/">Data Dump</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="third-agency" aria-labelledby="third-agency-h" data-room-section>
-<h2 id="third-agency-h" class="room__section-h">Third Agency <span class="room__section-n">1</span></h2>
+<h2 id="third-agency-h" class="room__section-h">Third Agency <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
 <ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="memo plain text memo. third agency undated" data-room-group="Third Agency" data-room-f-year=""><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/reading-room/memo-text/">Memo</a></h3><p class="room__card-summary">Plain text memo.</p></div></li></ul>
 </section>
 </div>
@@ -1805,7 +1893,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 </div>
 </footer>
 <script src="/reading-room/assets/room.e9fe4f1715fc.js"></script>
-<script src="/reading-room/assets/room-search.614f485a8d05.js"></script>
+<script src="/reading-room/assets/room-search.00dacac49c67.js"></script>
 </body>
 </html>
 
@@ -1824,7 +1912,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <meta name="description" content="Plain text memo.">
 <meta property="og:description" content="Plain text memo.">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1922,8 +2010,8 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 === room.lock.json ===
 {
  "assets": {
-  "assets/room-search.js": "assets/room-search.614f485a8d05.js",
-  "assets/room.css": "assets/room.5c58cd70651c.css",
+  "assets/room-search.js": "assets/room-search.00dacac49c67.js",
+  "assets/room.css": "assets/room.9186c403f7d5.css",
   "assets/room.js": "assets/room.e9fe4f1715fc.js",
   "assets/rr-config.js": "assets/rr-config.7854e4c23fe0.js",
   "assets/vendor/pdfjs/pdf.min.js": "assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js",
@@ -1939,9 +2027,9 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
  "documents": 5,
  "engine": "0.0.0-golden",
  "files": {
-  "404.html": "c8dfb1ca4809af621f747f118a664ef53ac2a325f070d7d9d122214850e4f20f",
-  "assets/room-search.614f485a8d05.js": "614f485a8d0591b95f1dac5e02a3bdbbc02c05c83ea030029eb7f8a84efddc90",
-  "assets/room.5c58cd70651c.css": "5c58cd70651c0edb0ec9d813e432976c4432a3c2b8f14fe7c2952cdc56f25d96",
+  "404.html": "bd7b8b41bccdcd6101f01957ed83e92ddd129c5462989547de844fa8260c4ef5",
+  "assets/room-search.00dacac49c67.js": "00dacac49c6720baeedc6bfa4f53bcd652c33b671e68af093b0cdf5fa6b8bfda",
+  "assets/room.9186c403f7d5.css": "9186c403f7d53fd60703ea7181b0f30d0c3ba859083d2f232fa60b7b2ed079ba",
   "assets/room.e9fe4f1715fc.js": "e9fe4f1715fc3b7749078cf2d563464b3f9e744301f3b92b680d890850e91b48",
   "assets/rr-config.7854e4c23fe0.js": "7854e4c23fe06763a344b77bf2696e0cd4fbece115d6a94af0f194087ab84541",
   "assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js": "1a12e2ef3e989e0b5d86cbf5cb4f66f95f3bfeecd532a71f8da22ef8de46d824",
@@ -1952,15 +2040,15 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
   "assets/vendor/rr-reader/modules/rr-reader-pdf.3930bcfcf48b.js": "3930bcfcf48be14c49f9f13a1461e2c9c94dadd652ec33578dfbad7403aae564",
   "assets/vendor/rr-reader/modules/rr-reader-text.83792d749e4d.js": "83792d749e4da7e8689c24e28f6b30b6a66e5992f10e8363db80f6c1ebb65139",
   "assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js": "6cd02f3098f69c3aa84eb84835199edce2e35c9e200a2b7152b6845e6afd5dec",
-  "big-report/index.html": "2c57c0de52f0725269e0ac438179e3197cca041902a9da8a328b6782dd586dbe",
-  "camera-contract/index.html": "d1f0ed5bdf2346136e7da2b18024e218ac0e1e8a038690d0ff4a131d20cf46b4",
+  "big-report/index.html": "dd96c425036be3410721059bc34407bacff04cefef0132e3cc2317059bc0ae3b",
+  "camera-contract/index.html": "455f9d5724fd80abb0faab6ad9f9795b4b9175e8ca818ab217aaab62c7fe094b",
   "camera-contract/pages.4e1c9402b0b9.json": "4e1c9402b0b9813c3bcdc9033a1df0c9a0dfdbf867f266a2e6513c81b9f5c910",
-  "data-dump/index.html": "544a35c335b31a37d630f74493c7042781043b39f3ed4ea20e36e4b053c5e5f4",
-  "index.html": "9e4f55f769e2bc999f164469b00495b1482959225affbf2a6abf30d300a297ba",
-  "memo-text/index.html": "1ddbf4343052dbb2f2f63e1003b5a46e9c6b82cff68f2d6f304dff3dd33dfb6f",
+  "data-dump/index.html": "da2694f6f272ba83e58d181a48d6e9589c26c358aa2063fbff9cfae324c1ad32",
+  "index.html": "4dcbf17bc3e400e06cd3fd1d724a1e48a1c54ab3a8b21bbfd8c36e1eec41e299",
+  "memo-text/index.html": "5c82ae82b135d1fdecf1b598568d4cb5ee8c01bf576ccff16d16e94a8c69796e",
   "memo-text/pages.6ee2eec3ca16.json": "6ee2eec3ca16b0f67083cc94ad9910fc1ad14a6c4b20766e631f59fc0b596ee0",
   "pagefind/input.json": "94584e3322c286d17a283f1052e9c69b9e89bad3070dd335bc2cb8cc016d7001",
-  "site-photo/index.html": "d53e5b7a8b4db67cd1023eefd37e9b83b3ca2e8a6d18eae9a1b88c528b74767c",
+  "site-photo/index.html": "d79413a5b3f1d61e1bff42c907bd27f02fe94baec76c58364cb11a0412c1f4e8",
   "sitemap.xml": "8e774bab510574e456b7854b574d91830de644d4444becd64bc2d81e61cd8a76"
  },
  "mount": "/reading-room/",
@@ -1990,7 +2078,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <meta property="og:title" content="Site Photo">
 <meta property="og:url" content="https://example.test/reading-room/site-photo/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/reading-room/assets/room.5c58cd70651c.css">
+<link rel="stylesheet" href="/reading-room/assets/room.9186c403f7d5.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>

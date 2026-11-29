@@ -44,6 +44,12 @@
       .slice(0, TERMS[1]).join(" ");
   }
   window.roomSearchQuery = pagefindQuery;
+  // Generous search (pack search_generous; room-search-tiers.js): with the attribute and the
+  // script both present, a strict search that finds fewer than GEN records falls back through
+  // the tiers. Otherwise nothing below changes.
+  var GEN = parseInt(finder.getAttribute("data-room-generous") || "0", 10);
+  var VOCAB = finder.getAttribute("data-room-vocab");
+  var TIERS = GEN > 0 && window.roomSearchTiers ? window.roomSearchTiers : null;
   // The site's other half (site A, with search_terms): a record whose row text holds the
   // whole query, as typed, is a hit too (site-a-reading-room.js matches(): data-search
   // indexOf(q)). Those come first, in list order, then the word hits in Pagefind's order.
@@ -219,7 +225,23 @@
     });
     return drawing;
   }
-  function showResults(found, my) {
+  // The honest line above the results when they come from a fallback tier. It sits inside
+  // the count's live region, so a screen reader hears it with the count.
+  function showNotice(info, text) {
+    var parts = TIERS && info ? TIERS.message(info, text) : [];
+    if (!parts.length) { return; }
+    var n = el("span", "room__notice");
+    n.setAttribute("data-room-notice", "");
+    parts.forEach(function (p) {
+      if (typeof p === "string") { n.appendChild(document.createTextNode(p)); return; }
+      var a = el("a", "", p.text);
+      a.href = "?q=" + encodeURIComponent(p.q);
+      a.addEventListener("click", function (e) { e.preventDefault(); q.value = p.q; remember(p.q); run(true); });
+      n.appendChild(a);
+    });
+    count.appendChild(n);
+  }
+  function showResults(found, my, info, text) {
     hits = found; drawn = 0; drawing = Promise.resolve();
     list.textContent = "";
     sections.forEach(function (sec) { sec.hidden = true; });
@@ -228,6 +250,7 @@
     results.hidden = !found.length;
     if (empty) { empty.hidden = found.length > 0; }
     count.textContent = found.length + " of " + total + " " + noun() + " match";
+    if (found.length) { showNotice(info, text); }
     if (window.roomPager) { window.roomPager.off(); }
     return drawMore(my);
   }
@@ -257,10 +280,10 @@
 
   // Pagefind's hits for the words, and with search_terms the cards holding the whole
   // query first (each once). `keep` is the card filter the controls set.
-  function textHits(pf, text, words, filters, keep) {
+  function textHits(pf, text, words, filters, keep, noPhrase) {
     return pf.search(words, { filters: filters }).then(function (res) {
       var found = (res && res.results) || [];
-      if (!TERMS[0]) { return found; }
+      if (!TERMS[0] || noPhrase) { return found; }
       var first = phraseHits(text, keep);
       if (!first.length) { return found; }
       return resultUrls().then(function (urls) {
@@ -270,14 +293,66 @@
       });
     });
   }
+  // The query's words for the tiers: the site's reading of it when the pack has one, else
+  // every letter-or-digit run (at least 2 characters), the first 8.
+  function tierWords(text) {
+    if (TERMS[0]) { return pagefindQuery(text).split(" ").filter(Boolean); }
+    return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(function (t) { return t.length >= 2; }).slice(0, 8);
+  }
+  var vocabLoading = null;
+  function vocab() {
+    if (!vocabLoading) {
+      vocabLoading = (VOCAB ? window.fetch(VOCAB).then(function (r) { return r.ok ? r.json() : null; }) : Promise.resolve(null))
+        .catch(function () { return null; });
+    }
+    return vocabLoading;
+  }
+  // The tiers (room-search-tiers.js) over this room's index. Resolves { found, info }:
+  // the hits as the page lists them, and what happened, for the notice. `phrase` false
+  // leaves out the whole-query card hits, as the eval's index mode does.
+  function tiered(pf, text, filters, keep, opts) {
+    return resultUrls().then(function (urls) {
+      var strictQ = pagefindQuery(text);
+      var key = function (r) { return r.slug || slugOf(urls[r.id]) || r.id; };
+      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, r: r }; }); };
+      var search = function (qs) { return pf.search(qs, { filters: filters }).then(function (res) { return entries((res && res.results) || []); }); };
+      return TIERS.run({
+        words: tierWords(text), minStrict: GEN, maxTier: opts.maxTier,
+        hasFilters: Object.keys(filters).length > 0,
+        strict: function () { return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(entries); },
+        search: search,
+        exists: function (w) { return pf.search(w).then(function (res) { return !!(res && res.results && res.results.length); }); },
+        vocab: vocab,
+        tokens: function (t) { return tierWords(t); }
+      }).then(function (r) { return { found: r.entries.map(function (e) { return e.r; }), info: r.info }; });
+    });
+  }
   // What a search for `text` lists, unfiltered, as URLs: for search_parity.py.
   window.roomSearchHits = function (text) {
     return engine().then(function (pf) {
       var words = pagefindQuery(text);
       if (!pf || !words) { return []; }
-      return textHits(pf, text, words, {}, function () { return true; })
-        .then(function (rs) { return Promise.all(rs.map(function (r) { return r.data(); })); })
+      var job = TIERS ? tiered(pf, text, {}, function () { return true; }, { phrase: true })
+                      : textHits(pf, text, words, {}, function () { return true; }).then(function (found) { return { found: found }; });
+      return job.then(function (r) { return Promise.all(r.found.map(function (x) { return x.data(); })); })
         .then(function (ds) { return ds.map(function (d) { return d.url; }); });
+    });
+  };
+  // The same hits as record slugs, with no fragment loaded, and the tier that listed them:
+  // for the eval (roomkit/evals). opts.maxTier stops the tiers early; opts.phrase
+  // (default false) adds the whole-query card hits.
+  window.roomSearchSlugs = function (text, opts) {
+    opts = opts || {};
+    return engine().then(function (pf) {
+      var words = pagefindQuery(text);
+      if (!pf || !words) { return { slugs: [], tier: 0, strict: 0 }; }
+      var all = function () { return true; };
+      var job = TIERS ? tiered(pf, text, {}, all, { phrase: !!opts.phrase, maxTier: opts.maxTier })
+                      : textHits(pf, text, words, {}, all, !opts.phrase).then(function (found) { return { found: found, info: { tier: 0, strict: found.length } }; });
+      return Promise.all([job, resultUrls()]).then(function (x) {
+        return { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
+                 tier: x[0].info.tier, strict: x[0].info.strict };
+      });
     });
   };
 
@@ -292,8 +367,13 @@
       if (!pf) { showCards(text.toLowerCase().split(/\s+/).filter(Boolean)); return; }
       var words = pagefindQuery(text);
       if (!words) { showCards([text.toLowerCase()]); return; }
-      return textHits(pf, text, words, pagefindFilters(), R.passes).then(sorted).then(function (found) {
-        if (my === token) { return showResults(found, my); }
+      var filters = pagefindFilters();
+      var job = TIERS ? tiered(pf, text, filters, R.passes, { phrase: true })
+                      : textHits(pf, text, words, filters, R.passes).then(function (found) { return { found: found }; });
+      return job.then(function (r) {
+        return sorted(r.found).then(function (found) {
+          if (my === token) { return showResults(found, my, r.info, text); }
+        });
       });
     });
   }
