@@ -347,6 +347,17 @@ def test_the_notice_says_what_happened_in_plain_words():
     def msg(info, text="q"):
         return _js(f"T.message({json.dumps(info)}, {json.dumps(text)})")
     assert msg({"tier": 0, "strict": 3, "shown": [], "corrections": []}) == []
+    assert msg({"tier": 0, "strict": 10, "tight": 4, "loose": 6, "shown": [], "corrections": []}) == \
+        ["6 more records mention these words, far apart in the text."]
+    assert msg({"tier": 0, "strict": 5, "tight": 4, "loose": 1, "shown": [], "corrections": []}) == \
+        ["1 more record mentions these words, far apart in the text."]
+    assert msg({"tier": 0, "strict": 2, "tight": 0, "loose": 2, "shown": [], "corrections": []}) == \
+        ["2 records mention these words, far apart in the text."]
+    got_split = _run('["axon","body"]', '{strict: async () => ['
+                     '{key:"t1",score:5,loose:false,r:"t1"},'
+                     '{key:"l1",score:4,loose:true,r:"l1"},'
+                     '{key:"l2",score:3,loose:true,r:"l2"}], minStrict: 2}')
+    assert got_split["info"]["tier"] == 0 and got_split["info"]["tight"] == 1 and got_split["info"]["loose"] == 2
     assert msg({"tier": 1, "strict": 0, "shown": ["flock", "contract"], "corrections": []}) == \
         ["No exact matches.", " Showing close matches for: flock contract."]
     assert msg({"tier": 2, "strict": 1, "shown": ["flock", "pay"], "corrections": []}) == \
@@ -505,3 +516,53 @@ def test_the_eval_scores_a_generous_room_by_tier(groom, tmp_path):
     assert set(full["by_tier"]) == {"tier 0", "tier 1", "tier 2"} and full["overall"]["hit@10"] == 1.0
     cut = E.run(room, [qs], max_tier=0)["sets"][0]
     assert cut["overall"]["hit@10"] == pytest.approx(1 / 3, abs=1e-3) and cut["overall"]["no_result"] == pytest.approx(2 / 3, abs=1e-3)
+
+
+def test_multiword_strict_splits_tight_before_loose_and_counts_them_apart(groom, tmp_path):
+    b, _, _ = groom
+    m = _manifest()
+    base_doc = copy.deepcopy(m["documents"][0])
+    m["documents"] = [
+        dict(copy.deepcopy(base_doc), slug="tight-card", title="Camera Contract Overview",
+             summary="County camera contract summary.", pages=[{"n": 1, "text": "Intro.", "provenance": "ocr"}]),
+        dict(copy.deepcopy(base_doc), slug="tight-passage", title="Annual Policy Review",
+             citation="Annual Policy Review (2026).", summary="Routine operational review.",
+             pages=[{"n": i, "text": f"Page {i} camera and contract terms together." if i == 10 else f"Page {i} routine notes.",
+                     "provenance": "ocr"} for i in range(1, 41)]),
+        dict(copy.deepcopy(base_doc), slug="loose-far", title="Long Archival Scan",
+             citation="Long Archival Scan (2026).", summary="Miscellaneous correspondence.",
+             pages=[{"n": i,
+                     "text": (f"Page {i} mentions camera." if i == 3 else
+                              f"Page {i} mentions contract." if i == 38 else
+                              f"Page {i} unrelated filler words."),
+                     "provenance": "ocr"} for i in range(1, 41)]),
+    ]
+    root = tmp_path / "split-room"
+    p = copy.deepcopy(_gpack({"min_strict": 2}))
+    B.write(B.render(parse(m), engine=G.ENGINE, pack=p, indexer=None, mount="/reading-room/"), root / "reading-room")
+    handler = functools.partial(SimpleHTTPRequestHandler, directory=str(root))
+    handler.log_message = lambda *a: None
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        page, _ = _open(b, base)
+        _search(page, "camera contract", 3)
+        slugs = _hrefs(page)
+        assert set(slugs[:2]) == {"tight-card", "tight-passage"} and slugs[2] == "loose-far"
+        tight_dom = page.locator(".room__result:not([data-room-loose]) .room__result-title a").evaluate_all(
+            "els => els.map(a => a.getAttribute('href').split('/').filter(Boolean).pop())")
+        loose_dom = page.locator(".room__result[data-room-loose] .room__result-title a").evaluate_all(
+            "els => els.map(a => a.getAttribute('href').split('/').filter(Boolean).pop())")
+        assert set(tight_dom) == {"tight-card", "tight-passage"}
+        assert loose_dom == ["loose-far"]
+        status_text = page.get_by_role("status").inner_text()
+        assert status_text.startswith("2 of 3 records match")
+        assert page.locator("[data-room-notice]").inner_text() == "1 more record mentions these words, far apart in the text."
+        assert "—" not in status_text
+        detail = page.evaluate('() => window.roomSearchSlugs("camera contract", {detail: true})')
+        assert detail["tier"] == 0 and detail["tight"] == 2 and detail["loose"] == 1
+        assert detail["slugs"][-1] == "loose-far"
+        page.close()
+    finally:
+        srv.shutdown()

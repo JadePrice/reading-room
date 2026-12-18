@@ -46,7 +46,16 @@
 <ul class="room__ccards" aria-labelledby="room-cgroup-{{ g.id }}">
 {% for it in g.collections %}
 <li class="room__panel room__ccard" data-room-collection="{{ it.slug }}" data-room-match="{{ it.match }}" data-room-tags="{{ it.tags }}" data-room-year="{{ it.year }}">
-{%- if it.code or it.stamp %}<span class="room__ccard-top">{% if it.code %}<span class="room__ccode" aria-hidden="true">{{ it.code }}</span>{% endif %}{% if it.stamp %}<span class="room__stamp">{{ it.stamp }}</span>{% endif %}</span>{% endif %}
+{%- set g_h = g.heading|lower -%}
+{%- set show_code = it.code and (it.code|lower not in g_h) -%}
+{#- A stamp repeats its group's heading when every word of it is in the heading, in any order
+    ("Declassified FBI - COINTELPRO" under "FBI COINTELPRO (Declassified Surveillance Files)"). -#}
+{%- set st = namespace(repeats=true) -%}
+{%- for w in ((it.stamp or "")|lower).replace("-", " ").replace("/", " ").replace(",", " ").split() -%}
+{%- if w|length > 1 and w not in g_h %}{% set st.repeats = false %}{% endif -%}
+{%- endfor -%}
+{%- set show_stamp = it.stamp and not st.repeats -%}
+{%- if show_code or show_stamp %}<span class="room__ccard-top">{% if show_code %}<span class="room__ccode" aria-hidden="true">{{ it.code }}</span>{% endif %}{% if show_stamp %}<span class="room__stamp">{{ it.stamp }}</span>{% endif %}</span>{% endif %}
 <h4><a href="{{ it.url }}">{{ it.title }}</a></h4>
 {%- if it.blurb %}<p class="room__blurb">{{ it.blurb }}</p>{% endif %}
 <p class="room__ccard-foot">{% if it.years %}<span class="room__cyears">{{ it.years }}</span> {% endif %}<span class="room__ccount">{{ it.count }}</span></p></li>

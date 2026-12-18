@@ -18,6 +18,7 @@ Query set (YAML):
         query: how much did the state pay for Flock cameras
         type: natural          # any label; metrics are also sliced by it
         expected: [slug-a, slug-b]     # [] = out of scope: only the no-result rate counts it
+        excluded: [slug-c]             # optional: slugs that should not appear in top 10
         note: optional
 
 Never fetches anything. Never invents expectations: `expected` slugs are checked
@@ -30,6 +31,7 @@ Metrics (per slice and overall; queries with at least one indexed expected slug)
   MRR          mean of 1 / rank of the best-ranked expected record (0 when not found)
   no_result    share of ALL queries (out of scope included) for which the room lists nothing
   median_rank  median rank of the best expected record, over queries that found one
+  excluded@10  share of queries with `excluded` that put any excluded record in the top 10
 
 A room built with the pack's `search_generous` (templates/room/room-search-tiers.js) is read
 through the finder's own `window.roomSearchSlugs`, so the tiers are measured as users get them:
@@ -65,7 +67,7 @@ import yaml
 KS = (1, 5, 10)
 DEPTH = 200
 SET_KEYS = {"name", "source", "queries"}
-Q_KEYS = {"id", "query", "type", "expected", "note"}
+Q_KEYS = {"id", "query", "type", "expected", "excluded", "note"}
 
 
 class EvalError(ValueError):
@@ -117,6 +119,10 @@ def parse_set(data: object, where: str = "query set") -> dict:
         exp = q.get("expected")
         if not (isinstance(exp, list) and all(isinstance(s, str) and s and "/" not in s for s in exp)):
             problems.append(f"{tag}: expected is not a list of slugs")
+        if "excluded" in q:
+            excl = q.get("excluded")
+            if not (isinstance(excl, list) and all(isinstance(s, str) and s and "/" not in s for s in excl)):
+                problems.append(f"{tag}: excluded is not a list of slugs")
     if problems:
         raise EvalError(problems)
     return data
@@ -169,11 +175,18 @@ def score(queryset: dict, room_hits: dict[str, list[str]], in_room: set[str],
         indexed = [s for s in q["expected"] if s in in_room]
         ranks = {s: rank_of.get(s) for s in indexed}
         found = sorted(r for r in ranks.values() if r)
+        excl_indexed = [s for s in (q.get("excluded") or []) if s in in_room]
+        excl_ranks = {s: rank_of.get(s) for s in excl_indexed}
+        excl_found = sorted(r for r in excl_ranks.values() if r)
+        excl_hits = sorted((s for s, r in excl_ranks.items() if r and r <= 10), key=lambda s: excl_ranks[s])
         rows.append({
             "id": q["id"], "query": q["query"], "type": q["type"],
             "expected": len(q["expected"]), "indexed": len(indexed),
             "not_indexed": [s for s in q["expected"] if s not in in_room],
             "results": len(hits), "best_rank": found[0] if found else None, "ranks": ranks,
+            "excluded_rank": excl_found[0] if excl_found else None,
+            "excluded_hits": excl_hits,
+            "excluded_scored": bool(excl_indexed),
             **({"tier": tiers[q["query"]]} if tiers and q["query"] in tiers else {}),
             "recall@10": round(sum(1 for r in found if r <= 10) / len(indexed), 4) if indexed else None,
             "scored": bool(indexed),
@@ -195,6 +208,7 @@ def _agg(rows: list[dict]) -> dict:
         return round(sum(1 for r in scored if r["best_rank"] and r["best_rank"] <= k) / n, 4) if n else None
 
     found = [r["best_rank"] for r in scored if r["best_rank"]]
+    excl_rows = [r for r in rows if r.get("excluded_scored")]
     return {
         "queries": len(rows), "scored": n,
         **{f"hit@{k}": share(k) for k in KS},
@@ -202,6 +216,7 @@ def _agg(rows: list[dict]) -> dict:
         "mrr": round(sum(1 / r["best_rank"] for r in scored if r["best_rank"]) / n, 4) if n else None,
         "median_rank": statistics.median(found) if found else None,
         "no_result": round(sum(1 for r in rows if r["results"] == 0) / len(rows), 4) if rows else None,
+        "excluded@10": round(sum(1 for r in excl_rows if r["excluded_rank"] and r["excluded_rank"] <= 10) / len(excl_rows), 4) if excl_rows else None,
     }
 
 
@@ -344,21 +359,33 @@ def markdown(rep: dict) -> str:
         "",
     ]
     for s in rep["sets"]:
-        lines += [f"### {s['name']}", "",
-                  "| slice | queries | scored | hit@1 | hit@5 | hit@10 | recall@10 | MRR | median rank | no result |",
-                  "|---|---|---|---|---|---|---|---|---|---|"]
+        has_excl = any(r.get("excluded_scored") for r in s["rows"])
+        hdr = "| slice | queries | scored | hit@1 | hit@5 | hit@10 | recall@10 | MRR | median rank | no result |"
+        sep = "|---|---|---|---|---|---|---|---|---|---|"
+        if has_excl:
+            hdr += " excluded@10 |"
+            sep += "---|"
+        lines += [f"### {s['name']}", "", hdr, sep]
         for label, a in [("all", s["overall"])] + list(s["by_type"].items()) + list(s.get("by_tier", {}).items()):
             mrr = "-" if a["mrr"] is None else f"{a['mrr']:.3f}"
             med = "-" if a["median_rank"] is None else f"{a['median_rank']:g}"
-            lines.append(f"| {label} | {a['queries']} | {a['scored']} | {_pct(a['hit@1'])} | {_pct(a['hit@5'])} | "
-                         f"{_pct(a['hit@10'])} | {_pct(a['recall@10'])} | {mrr} | {med} | {_pct(a['no_result'])} |")
+            row = (f"| {label} | {a['queries']} | {a['scored']} | {_pct(a['hit@1'])} | {_pct(a['hit@5'])} | "
+                   f"{_pct(a['hit@10'])} | {_pct(a['recall@10'])} | {mrr} | {med} | {_pct(a['no_result'])} |")
+            if has_excl:
+                row += f" {_pct(a.get('excluded@10'))} |"
+            lines.append(row)
         missed = [r for r in s["rows"] if r["scored"] and not r["best_rank"]]
         skipped = [r for r in s["rows"] if not r["scored"] and r["expected"]]
+        offending = [r for r in s["rows"] if r.get("excluded_hits")]
         if missed:
             lines += ["", "Not found at all:"] + [f"- `{r['id']}` {r['query']!r}" for r in missed]
         if skipped:
             lines += ["", "Skipped (no expected record in this room):"] \
                 + [f"- `{r['id']}` {r['query']!r}" for r in skipped]
+        if offending:
+            lines += ["", "Excluded in top 10:"] \
+                + [f"- `{r['id']}` {r['query']!r}: {', '.join(r['excluded_hits'])} (best rank {r['excluded_rank']})"
+                   for r in offending]
         lines.append("")
     return "\n".join(lines)
 

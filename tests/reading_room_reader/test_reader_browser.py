@@ -63,6 +63,11 @@ def open_pdf(page, reader_site, name="pdf", file="text.pdf", ready="Page 1 of 3.
     wait_status(page, ready)
 
 
+def open_panel(page, name="Search in document"):
+    """The drawer that holds search and chapters; it starts closed (0.14.0)."""
+    page.get_by_role("button", name=name, exact=True).click()
+
+
 # ---- rendering and navigation -------------------------------------------------
 
 def test_pdf_renders_with_a_text_layer(page, reader_site):
@@ -161,6 +166,7 @@ def test_pagechange_event_reports_the_shown_page(page, reader_site):
 
 def test_search_highlights_terms_without_mangling_entities(page, reader_site):
     open_pdf(page, reader_site)
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("amp")
     page.wait_for_selector(".rr-reader__find-hit")
     first = page.locator(".rr-reader__find-hit").first
@@ -171,6 +177,7 @@ def test_search_highlights_terms_without_mangling_entities(page, reader_site):
 
 def test_search_hit_jumps_to_its_page(page, reader_site):
     open_pdf(page, reader_site)
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("amp")
     page.locator(".rr-reader__find-hit").nth(1).click()
     wait_status(page, "Page 3 of 3.")
@@ -188,6 +195,7 @@ def _search(page, q):
 
 def test_static_search_needs_no_search_route(page, reader_site):
     open_pdf(page, reader_site, name="static", **STATIC)
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("renewal")
     page.wait_for_selector(".rr-reader__find-hit")
     hits = page.locator(".rr-reader__find-hit").all_inner_texts()
@@ -196,6 +204,69 @@ def test_static_search_needs_no_search_route(page, reader_site):
     wait_status(page, "Page 3 of 3.")
     # No passage route, no citations: the same as a site that wired none.
     assert page.get_by_role("button", name="Cite the current page").count() == 0
+
+
+def _text_boxes(page):
+    return page.evaluate("""() => ['.rr-reader__stage', '.rr-reader__text-pane', '.rr-reader__bar'].map(s => {
+        const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })""")
+
+
+def test_page_text_sits_beside_the_page_and_names_its_source(page, reader_site):
+    page.set_viewport_size({"width": 1280, "height": 800})
+    open_pdf(page, reader_site, name="text-view", features="spread,search,lightbox", **STATIC)
+    page.get_by_role("button", name="Two-page view").click()
+    wait_status(page, "Pages 1 and 2 of 3.")
+    btn, pane = page.get_by_role("button", name="Page text"), page.get_by_role("region", name="Page text")
+    assert btn.get_attribute("aria-pressed") == "false" and pane.count() == 0
+    btn.click()
+    wait_status(page, "Page 1 of 3.")                      # one page, so both sides match
+    page.wait_for_function("/Flock Safety/.test(document.querySelector('.rr-reader__text-body').textContent)")
+    assert "Text stored in the PDF file" in pane.inner_text()
+    (sl, st, sw, sh), (tl, tt, tw, th), (_, bt, _, _) = _text_boxes(page)
+    assert bt >= st + sh                                   # the controls stay under the page
+    assert tl >= sl + sw and abs(tt - st) <= 1 and abs(th - sh) <= 1 and abs(tw - sw) <= 2
+    page.get_by_role("button", name="Next page").click()
+    page.wait_for_function("/thirty days/.test(document.querySelector('.rr-reader__text-body').textContent)")
+    assert "Source: not recorded" in pane.inner_text()     # no source in pages.json: say so, never guess
+    page.get_by_role("button", name="Next page").click()
+    page.wait_for_function("/Apple Vision/.test(document.querySelector('.rr-reader__text-from').textContent)")
+    open_panel(page)
+    page.get_by_role("searchbox", name="Search within this document").fill("renewal")
+    page.wait_for_selector(".rr-reader__text-body mark")
+    (sl, st, sw, sh), (tl, tt, tw, th), (_, bt, _, _) = _text_boxes(page)
+    assert bt >= st + sh                                   # the controls stay under the page
+    assert tl >= sl + sw and abs(tt - st) <= 1             # still side by side with the drawer open
+    page.get_by_role("button", name="Enlarge reader").click()
+    page.wait_for_function("document.querySelector('.rr-reader--lightbox') !== null")
+    (sl, st, sw, sh), (tl, tt, tw, th), (_, bt, _, _) = _text_boxes(page)
+    assert bt >= st + sh                                   # the controls stay under the page
+    assert tl >= sl + sw and tt + th <= 800 and th > 300
+    page.keyboard.press("Escape")
+    btn.click()
+    wait_status(page, "Page 3 of 3.")
+    assert not pane.is_visible()
+
+
+def test_page_text_takes_the_pages_place_on_a_phone(browser, reader_site):
+    phone = browser.new_page(viewport={"width": 390, "height": 844})
+    open_pdf(phone, reader_site, name="text-phone", **STATIC)
+    phone.get_by_role("button", name="Page text").click()
+    phone.wait_for_function("/Flock Safety/.test(document.querySelector('.rr-reader__text-body').textContent)")
+    assert not phone.locator(".rr-reader__stage").is_visible()
+    phone.get_by_role("button", name="Next page").click()
+    phone.wait_for_function("/thirty days/.test(document.querySelector('.rr-reader__text-body').textContent)")
+    assert phone.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    phone.get_by_role("button", name="Page text").click()
+    wait_status(phone, "Page 2 of 3.")
+    assert phone.locator(".rr-reader__canvas").bounding_box()["width"] > 250
+    phone.close()
+
+
+def test_no_page_text_button_without_page_texts_or_when_opted_out(page, reader_site):
+    open_pdf(page, reader_site, name="text-none")
+    assert page.get_by_role("button", name="Page text").count() == 0
+    open_pdf(page, reader_site, name="text-off", features="spread,search,no-text-view", **STATIC)
+    assert page.get_by_role("button", name="Page text").count() == 0
 
 
 def test_static_search_matches_like_the_site_route(page, reader_site):
@@ -227,6 +298,7 @@ def test_static_snippet_is_the_site_snippet(page, reader_site):
 
 def test_static_search_survives_a_missing_pages_file(page, reader_site):
     open_pdf(page, reader_site, name="static4", config=STATIC["config"], pages_url="/api/missing.json")
+    open_panel(page)
     box = page.get_by_role("searchbox", name="Search within this document")
     box.fill("renewal")
     page.wait_for_timeout(600)
@@ -346,7 +418,7 @@ def _fallback_restored(page) -> None:
 
 
 def test_missing_pdfjs_restores_the_fallback_links(page, reader_site):
-    page.goto(reader_site.page("nopdfjs", page_html("text.pdf", "pdf", config={"pdfJsUrl": "/pdfjs/missing.js"})))
+    page.goto(reader_site.page("nopdfjs", page_html("text.pdf", "pdf", config={"pdfJsUrl": "/nowhere/missing.js"})))
     _fallback_restored(page)
 
 
@@ -464,6 +536,7 @@ def test_hostile_ocr_box_text_renders_as_text(page, reader_site):
 
 def test_axe_finds_no_violations_in_the_reader(page, reader_site):
     open_pdf(page, reader_site, name="axe", features="spread,search,lightbox,fullscreen")
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("amp")
     page.wait_for_selector(".rr-reader__find-hit")
     page.get_by_role("button", name="Cite the current page").click()
@@ -489,6 +562,7 @@ DARK_BRIDGE = """<style>body{background:#0b0e14;color:#dce3ed}
 def test_axe_search_hits_pass_on_light_and_dark_consumers(page, reader_site, theme):
     head = DARK_BRIDGE if theme == "dark" else ""
     open_pdf(page, reader_site, name=f"axe-{theme}", head=head)
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("amp")
     page.wait_for_selector(".rr-reader__find-hit mark")
     page.evaluate(axe_source())
@@ -575,6 +649,7 @@ def test_cite_page_shows_the_page_cite_with_no_request(page, reader_site):
 def test_a_hit_cite_sends_its_span_to_the_route(page, reader_site):
     seen = _passage_requests(page)
     open_pdf(page, reader_site, name="citehit", pages_url=_cited_pages(reader_site))
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("renewal")
     page.wait_for_selector(".rr-reader__find-hit")
     page.get_by_role("button", name="Cite this passage on page 2").click()
@@ -602,6 +677,7 @@ def test_a_failed_passage_falls_back_to_the_page_citation(page, reader_site, fai
     if failure == "unreachable":
         config["passageUrl"] = "http://127.0.0.1:9/passage"
     open_pdf(page, reader_site, name=f"citefail-{failure}", pages_url=_cited_pages(reader_site), config=config)
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("renewal")
     page.wait_for_selector(".rr-reader__find-hit")
     page.get_by_role("button", name="Cite this passage on page 3").click()
@@ -618,6 +694,7 @@ def test_a_failed_passage_falls_back_to_the_page_citation(page, reader_site, fai
 def test_without_a_page_cite_a_failure_still_says_so(page, reader_site):
     page.route("**/api/passage*", lambda r: r.fulfill(status=500, body="no"))
     open_pdf(page, reader_site, name="citefail-nocite", **STATIC | {"config": {"docSearchUrl": ""}})
+    open_panel(page)
     page.get_by_role("searchbox", name="Search within this document").fill("renewal")
     page.wait_for_selector(".rr-reader__find-hit")
     page.get_by_role("button", name="Cite this passage on page 2").click()
@@ -625,26 +702,83 @@ def test_without_a_page_cite_a_failure_still_says_so(page, reader_site):
     assert page.locator(".rr-reader__cite-note").is_hidden()
 
 
-def test_pdf_js_is_opened_with_eval_disabled(page, reader_site):
-    """CVE-2024-4367: pdf.js <= 4.1.392 evals font data; the pinned 3.x has no
-    fix, so every getDocument must carry isEvalSupported:false."""
-    # The lib's exports are non-writable, so stand a Proxy in front of window.pdfjsLib.
-    wrap = (
-        "\n;(function(){var l=window.pdfjsLib;window.__rrGetDocumentArgs=[];"
-        "window.pdfjsLib=new Proxy(l,{get:function(t,k){if(k==='getDocument'){"
-        "return function(a){window.__rrGetDocumentArgs.push(a);return t.getDocument(a);};}"
-        "return t[k];}});})();\n"
-    )
+def _half_black(page):
+    """The scan fixtures: left half black, right half white."""
+    page.wait_for_function("""() => { const c = document.querySelector('.rr-reader__canvas'), x = c.getContext('2d');
+        const at = f => x.getImageData(Math.floor(c.width * f), Math.floor(c.height / 2), 1, 1).data;
+        const l = at(.25), r = at(.75);
+        return l[3] === 255 && l[0] < 40 && r[0] > 215; }""")
 
-    def tap(route):
-        resp = route.fetch()
-        route.fulfill(response=resp, body=resp.text() + wrap)
 
-    page.route("**/pdfjs/pdf.min.js", tap)
+def _words_sit_right(page, reader_site):
+    import fitz
+    doc = fitz.open(reader_site.dir / "files" / "text.pdf")
+    x0, y0, x1, y1 = doc[0].search_for("Flock Safety ALPR retention terms")[0]
+    page.wait_for_function("document.querySelectorAll('.rr-reader__textlayer span').length > 1")
+    got = page.evaluate("""() => { const p = document.querySelector('.rr-reader__canvas').getBoundingClientRect();
+        const s = [...document.querySelectorAll('.rr-reader__textlayer span')].find(e => /Flock Safety/.test(e.textContent)).getBoundingClientRect();
+        const k = 612 / p.width; return [(s.left - p.left) * k, (s.top - p.top) * k, (s.right - p.left) * k, (s.bottom - p.top) * k]; }""")
+    assert abs(got[0] - x0) < 2 and abs(got[2] - x1) < 3, (got, (x0, y0, x1, y1))
+    assert got[1] < (y0 + y1) / 2 < got[3] and 10 < got[3] - got[1] < 22, (got, (x0, y0, x1, y1))
+
+
+def _old_browser(pg):
+    """As a browser from before Safari 18 and Chrome 126: no URL.parse."""
+    pg.add_init_script("delete URL.parse")
+
+
+def test_an_older_browser_gets_the_older_pdfjs(page, reader_site):
+    """pdf.js 6 needs Safari 18 or Chrome 125. Older phones keep a working reader on the last 3.x:
+    pages, selectable words in the right place, search marks, Rotate, and no eval (CVE-2024-4367)."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/pdfjs/" in r.url else None)
+    _old_browser(page)
+    page.add_init_script("""{ let lib; Object.defineProperty(window, 'pdfjsLib', { configurable: true, get: () => lib,
+        set: v => { lib = Object.create(v, { getDocument: { value: o => { window.__opened = o; return v.getDocument(o); } } }); } }); }""")
+    open_pdf(page, reader_site, name="older")
+    assert asked and all("/pdfjs/fallback-3.11.174/" in u for u in asked), asked
+    assert page.evaluate("window.pdfjsLib.version") == "3.11.174"
+    assert page.evaluate("window.__opened.isEvalSupported") is False
+    _words_sit_right(page, reader_site)
+    page.get_by_role("button", name="Rotate page").click()
+    wait_status(page, "turned 90 degrees")
+
+
+@pytest.mark.parametrize("file", ["jpx.pdf", "jbig2.pdf"])
+def test_an_older_browser_draws_old_scans_too(page, reader_site, file):
+    _old_browser(page)
+    open_pdf(page, reader_site, name="older" + file[:-4], file=file, ready="Page 1 of 1.")
+    _half_black(page)
+
+
+@pytest.mark.parametrize("body", ["let x = ;", "throw new TypeError('old browser');"])
+def test_when_the_new_pdfjs_fails_the_older_one_steps_in_and_then_the_links(page, reader_site, body):
+    broken = lambda r: r.fulfill(body=body, content_type="text/javascript")
+    page.route("**/pdfjs/pdf.min.js", broken)
+    open_pdf(page, reader_site, name="newfails")
+    assert page.evaluate("window.pdfjsLib.version") == "3.11.174"
+    page.route("**/pdfjs/fallback-*/pdf.min.js", broken)
+    page.reload()
+    page.locator(".fb-open").wait_for(state="visible", timeout=8000)
+    assert page.locator(".fb-text").is_visible()
+
+
+@pytest.mark.parametrize("file", ["jpx.pdf", "jbig2.pdf"])
+def test_old_scan_formats_are_drawn(page, reader_site, file):
+    """pdf.js 6 decodes JPEG 2000 and JBIG2 in wasm it loads from a folder of its own.
+    Without it the page is blank and nothing says so."""
+    asked = []
+    page.on("response", lambda r: asked.append((r.url.rsplit("/", 1)[-1], r.status)) if "/wasm-" in r.url else None)
+    open_pdf(page, reader_site, name=file[:-4], file=file, ready="Page 1 of 1.")
+    _half_black(page)
+    assert asked and all(status == 200 for _, status in asked), asked
+
+
+def test_the_words_sit_on_the_page_where_they_are_printed(page, reader_site):
+    """pdf.js 6 leaves each word's size and stretch to the page's CSS: too small, and a
+    selection or a search mark covers the wrong words."""
     open_pdf(page, reader_site)
-    args = page.evaluate("window.__rrGetDocumentArgs")
-    assert args, "the reader never called getDocument"
-    assert all(isinstance(a, dict) and a.get("isEvalSupported") is False for a in args)
+    _words_sit_right(page, reader_site)
 
 
 # ---- default view (0.9.0: the spread, as archive.org BookReader opens a book) ----
@@ -695,9 +829,12 @@ def test_view_a_one_page_record_is_centered_with_no_empty_slot(browser, reader_s
     try:
         open_pdf(pg, reader_site, name="one", file="one.pdf", ready="Page 1 of 1.")
         assert _boxes(pg) == ["shown", "gone"]
-        c = pg.evaluate("""() => { const s = document.querySelector('.rr-reader__stage').getBoundingClientRect();
+        # The visible part: where scrollbars take up space (Linux, Windows) the stage
+        # keeps a strip for one, and the page is centered in what is left.
+        c = pg.evaluate("""() => { const st = document.querySelector('.rr-reader__stage');
+            const left = st.getBoundingClientRect().left + st.clientLeft;
             const b = document.querySelector('.rr-reader__pagebox--left').getBoundingClientRect();
-            return [(b.left + b.right) / 2, (s.left + s.right) / 2]; }""")
+            return [(b.left + b.right) / 2, left + st.clientWidth / 2]; }""")
         assert abs(c[0] - c[1]) <= 6
     finally:
         ctx.close()
@@ -732,9 +869,10 @@ def test_view_book_pairing_option_keeps_the_cover_alone(browser, reader_site):
         assert _shown(pg) == 1
         # The cover sits on the right half, as BookReader shows it, at the size
         # of the spreads after it.
-        cover = pg.evaluate("""() => { const s = document.querySelector('.rr-reader__stage').getBoundingClientRect();
+        # Measured in the visible part, without any scrollbar strip.
+        cover = pg.evaluate("""() => { const st = document.querySelector('.rr-reader__stage');
             const c = document.querySelector('.rr-reader__pagebox--right').getBoundingClientRect();
-            return [c.left - s.left, s.width, c.width]; }""")
+            return [c.left - st.getBoundingClientRect().left - st.clientLeft, st.clientWidth, c.width]; }""")
         assert cover[0] >= cover[1] / 2 - 4
         pg.get_by_role("button", name="Next page").click()
         wait_status(pg, "Pages 2 and 3 of 3.")
@@ -763,17 +901,43 @@ def test_view_stored_spread_applies_record_pairing(browser, reader_site):
         ctx.close()
 
 
-def test_view_the_spread_fills_the_stage_height(browser, reader_site):
-    # The stage has a height of its own where a spread fits, so the pages fit
-    # to it from the first render (before 0.9.0 they fit to whatever height
-    # the last render left, and a small first page kept every page small).
-    ctx, pg = _fresh(browser, 1440, 900)
+_PAGE_W = "document.querySelector('.rr-reader__canvas').getBoundingClientRect().width"
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1470, 800), (1920, 1000)])
+def test_view_the_spread_fills_the_width_and_enlarge_is_never_smaller(browser, reader_site, size):
+    """Owner, 2026-12-16: the document left empty space at its sides on a laptop, and
+    Enlarge drew it smaller than before."""
+    ctx, pg = _fresh(browser, *size)
     try:
-        open_pdf(pg, reader_site, name="tall", ready="Pages 1 and 2 of 3.")
-        stage_h, canvas_h = pg.evaluate("[document.querySelector('.rr-reader__stage').clientHeight,"
-                                        " document.querySelector('.rr-reader__canvas').clientHeight]")
-        assert stage_h >= 900 - 200
-        assert canvas_h >= stage_h * 0.8
+        open_pdf(pg, reader_site, name="tall", ready="Pages 1 and 2 of 3.",
+                 features="spread,search,lightbox,fullscreen")
+        inner, page_w, over = pg.evaluate("""() => { const s = document.querySelector('.rr-reader__stage');
+            const c = document.querySelector('.rr-reader__canvas').getBoundingClientRect().width;
+            return [s.clientWidth - 16, c, s.scrollWidth - s.clientWidth]; }""")
+        assert page_w * 2 >= min(inner * 0.97, 2 * 1.6 * 595 - 4) and over <= 0
+        shown_h = "document.querySelector('.rr-reader__stage').clientHeight"
+        was_h = pg.evaluate(shown_h)
+        pg.get_by_role("button", name="Enlarge reader").click()
+        pg.wait_for_function(f"w => {_PAGE_W} > w", arg=page_w)
+        assert pg.evaluate(shown_h) > was_h
+        # Closing puts the page back to the size it had.
+        pg.get_by_role("button", name="Close enlarged reader").click()
+        pg.wait_for_function(f"w => Math.abs({_PAGE_W} - w) <= 1", arg=page_w)
+    finally:
+        ctx.close()
+
+
+def test_view_turning_the_page_starts_at_its_top(browser, reader_site):
+    ctx, pg = _fresh(browser, 1280, 720)
+    top = "document.querySelector('.rr-reader__stage').scrollTop"
+    try:
+        open_pdf(pg, reader_site, name="top", ready="Pages 1 and 2 of 3.")
+        pg.evaluate(f"{top} = 150")
+        assert pg.evaluate(top) > 0
+        pg.get_by_role("button", name="Next page").click()
+        wait_status(pg, "Page 3 of 3.")
+        assert pg.evaluate(top) == 0
     finally:
         ctx.close()
 
@@ -906,20 +1070,538 @@ def test_phone_more_menu_and_search_toggle(browser, reader_site):
         assert more.get_attribute("aria-expanded") == "false"
         assert pg.evaluate("document.activeElement.getAttribute('aria-label')") == "More controls"
         assert not pg.get_by_role("button", name="Enlarge reader").is_visible()
-        # Search collapses behind a button that reveals the same input.
-        field = pg.locator(".rr-reader__find-input")
-        assert not field.is_visible()
-        sb = pg.get_by_role("button", name="Search in document")
-        assert sb.get_attribute("aria-expanded") == "false"
-        sb.click()
-        assert sb.get_attribute("aria-expanded") == "true"
-        assert field.is_visible()
-        assert pg.evaluate("document.activeElement.className") .find("find-input") != -1
-        # Desktop shows neither new button.
-        pg.set_viewport_size({"width": 1024, "height": 812})
+        # Search sits in a drawer that starts closed, on a phone and a desktop alike.
+        for size in (375, 1024):
+            pg.set_viewport_size({"width": size, "height": 812})
+            field = pg.locator(".rr-reader__find-input")
+            assert not field.is_visible()
+            sb = pg.get_by_role("button", name="Search in document")
+            assert sb.get_attribute("aria-expanded") == "false"
+            sb.click()
+            assert sb.get_attribute("aria-expanded") == "true"
+            assert field.is_visible()
+            assert "find-input" in pg.evaluate("document.activeElement.className")
+            pg.keyboard.press("Escape")
+            assert not field.is_visible()
+            assert pg.evaluate("document.activeElement.getAttribute('aria-label')") == "Search in document"
         assert not pg.get_by_role("button", name="More controls").is_visible()
-        assert not pg.get_by_role("button", name="Search in document").is_visible()
-        assert field.is_visible()
         assert pg.get_by_role("button", name="Enlarge reader").is_visible()
+    finally:
+        ctx.close()
+
+
+# ---- page slider (0.14.0, owner ask 2026-12-15: "scrolling through pages like archive.org") ----
+
+def test_page_slider_jumps_to_the_page_it_is_let_go_on(page, reader_site):
+    open_pdf(page, reader_site)
+    slider = page.get_by_role("slider", name="Page slider")
+    assert slider.is_visible()
+    assert slider.get_attribute("max") == "3"
+    slider.fill("3")  # sets the value and fires input + change, as a release does
+    wait_status(page, "Page 3 of 3.")
+    assert page.locator(".rr-reader__scrub-out").inner_text() == "Page 3 of 3"
+    assert slider.get_attribute("aria-valuetext") == "Page 3 of 3"
+
+
+def test_page_slider_follows_the_other_controls(page, reader_site):
+    open_pdf(page, reader_site)
+    page.get_by_role("button", name="Next page").click()
+    wait_status(page, "Page 2 of 3.")
+    assert page.get_by_role("slider", name="Page slider").input_value() == "2"
+
+
+def test_page_slider_dragging_draws_nothing_until_release(page, reader_site):
+    open_pdf(page, reader_site)
+    page.evaluate("""() => { const r = document.querySelector('.rr-reader__scrub-range');
+        r.value = '3'; r.dispatchEvent(new Event('input', { bubbles: true })); }""")
+    assert page.locator(".rr-reader__scrub-out").inner_text() == "Page 3 of 3"
+    assert "Page 1 of 3." in status(page)
+
+
+def test_page_slider_keyboard_steps_one_page(page, reader_site):
+    open_pdf(page, reader_site)
+    page.get_by_role("slider", name="Page slider").focus()
+    page.keyboard.press("ArrowRight")
+    wait_status(page, "Page 2 of 3.")
+
+
+def test_no_page_slider_on_a_two_page_record_or_when_opted_out(page, reader_site):
+    open_pdf(page, reader_site, name="two", file="two.pdf", ready="Page 1 of 2.")
+    assert page.locator(".rr-reader__scrub").is_hidden()
+    open_pdf(page, reader_site, name="off", features="spread,search,no-scrubber")
+    assert page.locator(".rr-reader__scrub").count() == 0
+
+
+# ---- chapters and on-demand loading (0.14.0, owner ask 2026-12-15) ----
+
+CHAPTERS = '[{"page":1,"title":"Cover"},{"page":3,"title":"Terms"}]'
+
+
+def test_chapter_menu_jumps_and_follows_the_page(page, reader_site):
+    open_pdf(page, reader_site, name="chap", chapters=CHAPTERS)
+    open_panel(page, "Chapters")
+    assert page.locator(".rr-reader__tick").count() == 2
+    items = page.locator(".rr-reader__chapter")
+    assert items.all_inner_texts() == ["Cover\np. 1", "Terms\np. 3"]
+    assert "Cover" in page.evaluate("document.activeElement.textContent")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Enter")
+    wait_status(page, "Page 3 of 3.")
+    assert items.nth(1).get_attribute("aria-current") == "true"
+    page.get_by_role("button", name="Previous page").click()
+    wait_status(page, "Page 2 of 3.")
+    assert items.nth(0).get_attribute("aria-current") == "true"
+
+
+def test_no_chapter_menu_without_chapters_or_with_broken_ones(page, reader_site):
+    open_pdf(page, reader_site)
+    assert page.locator(".rr-reader__chapters").count() == 0
+    open_pdf(page, reader_site, name="badchap", chapters="[oops")
+    assert page.locator(".rr-reader__chapters").count() == 0
+
+
+
+# ---- scroll view, keys, swipe, slider preview (0.14.0, owner asks 2026-12-15) ----
+
+
+def test_scroll_view_follows_the_scroll_and_goes_back(page, reader_site):
+    open_pdf(page, reader_site)
+    page.get_by_role("button", name="Scroll view").click()
+    assert page.locator(".rr-reader__leaf").count() == 3
+    page.wait_for_function("document.querySelectorAll('.rr-reader__leaf canvas').length >= 2")
+    page.locator(".rr-reader__stage").evaluate("s => { s.scrollTop = s.scrollHeight; }")
+    wait_status(page, "Page 3 of 3.")
+    assert page.locator("input.rr-reader__page-input").input_value() == "3"
+    page.wait_for_function("document.querySelectorAll('.rr-reader__leaf')[2].querySelector('.rr-reader__textlayer span')")
+    page.get_by_role("button", name="Previous page").click()
+    wait_status(page, "Page 2 of 3.")
+    page.get_by_role("button", name="Scroll view").click()
+    wait_status(page, "of 3.")
+    assert page.locator(".rr-reader__leaf").count() == 0
+
+
+def test_scroll_view_is_remembered_and_opens_a_deep_link(page, reader_site):
+    open_pdf(page, reader_site)
+    page.get_by_role("button", name="Scroll view").click()
+    open_pdf(page, reader_site, name="deepscroll", fragment="#page-2", ready="Page 2 of 3.")
+    assert page.get_by_role("button", name="Scroll view").get_attribute("aria-pressed") == "true"
+    page.wait_for_function("document.querySelectorAll('.rr-reader__leaf')[1].querySelector('canvas')")
+
+
+def test_scroll_phone_opens_phones_in_the_scroll_view_until_they_choose(browser, reader_site):
+    ctx = browser.new_context(viewport={"width": 390, "height": 844})
+    phone = ctx.new_page()
+    phone.set_default_timeout(15000)
+    feats = "spread,search,scroll-phone"
+    button = phone.get_by_role("button", name="Scroll view")
+    open_pdf(phone, reader_site, name="sp-off", features="spread,search")
+    assert phone.locator(".rr-reader__leaf").count() == 0          # only where the site asks
+    open_pdf(phone, reader_site, name="sp", features=feats)
+    assert phone.locator(".rr-reader__leaf").count() == 3
+    assert button.get_attribute("aria-pressed") == "true"
+    assert phone.evaluate("localStorage.getItem('rrReaderView')") is None   # a default is not a choice
+    open_pdf(phone, reader_site, name="sp-deep", features=feats, fragment="#page-2", ready="Page 2 of 3.")
+    button.click()
+    phone.wait_for_function("!document.querySelector('.rr-reader__leaf')")
+    wait_status(phone, "Page 2 of 3.")
+    open_pdf(phone, reader_site, name="sp-kept", features=feats)
+    assert phone.locator(".rr-reader__leaf").count() == 0          # the choice is kept
+    phone.evaluate("localStorage.clear()")
+    open_pdf(phone, reader_site, name="sp-one", file="one.pdf", features=feats, ready="Page 1 of 1.")
+    assert phone.locator(".rr-reader__leaf").count() == 0          # nothing to scroll to
+    ctx.close()
+    wide = browser.new_page(viewport={"width": 1280, "height": 800})
+    open_pdf(wide, reader_site, name="sp-wide", features=feats, ready="Pages 1 and 2 of 3.")
+    assert wide.locator(".rr-reader__leaf").count() == 0
+    wide.close()
+
+
+def test_scroll_view_names_its_pages_and_speaks_once_the_scroll_rests(page, reader_site):
+    open_pdf(page, reader_site, name="flowsay")
+    page.get_by_role("button", name="Scroll view").click()
+    page.get_by_role("group", name="Page 2", exact=True).wait_for()
+    page.wait_for_function("document.querySelectorAll('.rr-reader__leaf canvas').length === 3 && !document.querySelector('[data-wait]')")
+    page.evaluate("""() => { window.__said = [];
+        const s = document.querySelector('[data-reader-status]');
+        new MutationObserver(() => window.__said.push(s.textContent)).observe(s, { childList: true, characterData: true, subtree: true }); }""")
+    page.evaluate("""async () => { const s = document.querySelector('.rr-reader__stage');
+        for (let i = 1; i <= 20; i++) { s.scrollTop = s.scrollHeight * i / 20; await new Promise(r => setTimeout(r, 40)); } }""")
+    wait_status(page, "Page 3 of 3.")
+    assert page.evaluate("window.__said") == ["Page 3 of 3."]
+
+
+def test_scroll_view_draws_the_page_asked_for_before_a_slow_one(page, reader_site):
+    # Page 1's data never comes: page 3 must not wait behind it, and page 1 says it is loading.
+    # The reader loads pdf.js late, so the stand-in goes on as pdf.js arrives.
+    page.add_init_script("""{ let lib;
+        const slow = d => { const get = d.getPage.bind(d); let asked = 0;
+            d.getPage = p => { if (p === 1 && asked++) { window.__held = true; return new Promise(() => {}); } return get(p); };
+            return d; };
+        Object.defineProperty(window, 'pdfjsLib', { configurable: true, get: () => lib, set: v => {
+            lib = Object.create(v, { getDocument: { value: o => ({ promise: v.getDocument(o).promise.then(slow) }) } }); } }); }""")
+    page.add_init_script("localStorage.setItem('rrReaderView', 'scroll')")
+    open_pdf(page, reader_site, name="flowslow")
+    page.wait_for_function("window.__held === true")
+    page.wait_for_selector(".rr-reader__leaf[data-wait='Page 1, loading']")
+    page.evaluate("location.hash = '#page-3'")
+    page.wait_for_function("document.querySelectorAll('.rr-reader__leaf')[2].querySelector('.rr-reader__textlayer span')")
+
+
+def test_keys_work_from_a_button_but_not_from_the_page_field(page, reader_site):
+    open_pdf(page, reader_site)
+    page.get_by_role("button", name="Zoom in").focus()
+    page.keyboard.press("End")
+    wait_status(page, "Page 3 of 3.")
+    page.keyboard.press("Home")
+    wait_status(page, "Page 1 of 3.")
+    page.locator("input.rr-reader__page-input").focus()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(200)
+    assert "Page 1 of 3." in status(page)
+
+
+def _swipe(pg, dx, dy=0):
+    pg.evaluate("""([dx, dy]) => { const s = document.querySelector('.rr-reader__stage');
+        const at = (x, y) => new Touch({ identifier: 1, target: s, clientX: x, clientY: y });
+        s.dispatchEvent(new TouchEvent('touchstart', { touches: [at(180, 300)], bubbles: true }));
+        s.dispatchEvent(new TouchEvent('touchend', { touches: [], changedTouches: [at(180 + dx, 300 + dy)], bubbles: true })); }""", [dx, dy])
+
+
+def test_phone_swipe_turns_pages(browser, reader_site):
+    ctx, pg = _fresh(browser, 375, 812)
+    try:
+        open_pdf(pg, reader_site, name="swipe")
+        _swipe(pg, -120)
+        wait_status(pg, "Page 2 of 3.")
+        _swipe(pg, -60, 200)   # mostly down: the page scrolls, nothing turns
+        pg.wait_for_timeout(200)
+        assert "Page 2 of 3." in status(pg)
+        _swipe(pg, 120)
+        wait_status(pg, "Page 1 of 3.")
+    finally:
+        ctx.close()
+
+
+def test_slider_preview_draws_the_page_under_the_thumb(page, reader_site):
+    open_pdf(page, reader_site, name="peek", chapters=CHAPTERS)
+    page.evaluate("""() => { const r = document.querySelector('.rr-reader__scrub-range');
+        r.value = '3'; r.dispatchEvent(new Event('input', { bubbles: true })); }""")
+    peek = page.locator(".rr-reader__peek")
+    assert peek.is_visible() and peek.inner_text().strip() == "Page 3: Terms"
+    page.wait_for_function("document.querySelector('.rr-reader__peek canvas').width > 50")
+    page.evaluate("document.querySelector('.rr-reader__scrub-range').dispatchEvent(new Event('change', { bubbles: true }))")
+    wait_status(page, "Page 3 of 3.")
+    assert peek.is_hidden()
+
+
+# ---- the bar's menus (0.14.0): share, visual adjustments, downloads ----
+
+SITE_SHARE = ('<details id="hdr" data-rr-share-home><summary>Share</summary>'
+              '<div data-rr-share-options><a href="mailto:?body=x">Email</a></div></details>')
+
+
+def test_share_menu_takes_in_the_site_options_and_copies_the_page_link(page, reader_site):
+    page.add_init_script("Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.__copied = t; return Promise.resolve(); } } });")
+    open_pdf(page, reader_site, name="share", head_extra=SITE_SHARE)
+    assert not page.locator("#hdr").is_visible()
+    share = page.locator(".rr-reader__btn--share")
+    share.click()
+    assert page.get_by_role("link", name="Email").is_visible()
+    page.get_by_role("button", name="Copy link to page 1").click()
+    page.wait_for_function("window.__copied && window.__copied.endsWith('#page-1')")
+    page.keyboard.press("Escape")
+    assert not page.get_by_role("link", name="Email").is_visible()
+    assert share.get_attribute("aria-expanded") == "false"
+
+
+def test_visual_adjustments_filter_the_page_and_reset(page, reader_site):
+    open_pdf(page, reader_site)
+    open_panel(page, "Visual adjustments")
+    look = "getComputedStyle(document.querySelector('.rr-reader__canvas')).filter"
+    assert page.evaluate(look) == "none"
+    page.get_by_label("Invert colors").check()
+    page.get_by_label("Contrast").fill("150")
+    assert "invert(1)" in page.evaluate(look) and "contrast(1.5)" in page.evaluate(look)
+    assert page.locator(".rr-reader__adjust legend").inner_text() == "Visual adjustments (2 active)"
+    page.get_by_role("button", name="Reset").click()
+    assert page.evaluate(look) == "none"
+
+
+def test_download_menu_lists_the_file_and_saves_the_page(page, reader_site):
+    open_pdf(page, reader_site, name="dl",
+             downloads='[{"label":"Original PDF","url":"/files/text.pdf","note":"41 MB"},{"label":"Bad","url":"javascript:alert(1)"}]')
+    open_panel(page, "Download")
+    menu = page.locator(".rr-reader__downloads")
+    assert "Original PDF" in menu.inner_text() and "41 MB" in menu.inner_text()
+    assert "Bad" not in menu.inner_text()
+    with page.expect_download() as d:
+        menu.get_by_role("button", name="The page you are on").click()
+    assert d.value.suggested_filename == "test-doc-page-1.png"
+
+
+def test_the_drawer_shows_one_section_at_a_time(page, reader_site):
+    open_pdf(page, reader_site, name="one", chapters=CHAPTERS)
+    open_panel(page, "Chapters")
+    open_panel(page)
+    assert page.locator(".rr-reader__find-input").is_visible()
+    assert not page.locator(".rr-reader__chapters").is_visible()
+    open_panel(page)
+    assert not page.locator(".rr-reader__panel").is_visible()
+
+
+def test_menus_that_need_no_data_are_on_by_default_and_each_has_an_opt_out(page, reader_site):
+    names = {"Share": "no-share", "Visual adjustments": "no-adjust", "Scroll view": "no-scroll"}
+    open_pdf(page, reader_site, name="plainsite")
+    for n in names:
+        assert page.get_by_role("button", name=n, exact=True).count() == 1, n
+    assert page.locator(".rr-reader__scrub-range").is_visible()
+    for n in ("Download", "Chapters"):
+        assert page.get_by_role("button", name=n, exact=True).count() == 0, n
+    open_pdf(page, reader_site, name="optout", features="spread,search,no-scrubber," + ",".join(names.values()))
+    for n in names:
+        assert page.get_by_role("button", name=n, exact=True).count() == 0, n
+    assert page.locator(".rr-reader__scrub-range").count() == 0 or not page.locator(".rr-reader__scrub-range").is_visible()
+
+
+def test_a_page_link_below_the_reader_turns_it_and_brings_it_into_view_every_time(page, reader_site):
+    open_pdf(page, reader_site, name="links", head_extra='<a id="start" data-rr-page="2" href="/files/text.pdf#page=2">Start</a>')
+    assert page.locator("#start").get_attribute("href") == "#page-2"
+    page.evaluate("""() => { const d = document.createElement('div'); d.style.paddingTop = '3000px';
+        d.innerHTML = '<a id="far" href="#page-3">3</a>'; document.querySelector('main').appendChild(d); }""")
+    seen = "() => { const r = document.querySelector('.rr-reader__stage').getBoundingClientRect(); return r.top >= -1 && r.top < innerHeight * 0.7; }"
+    for _ in range(2):  # the second click leaves the address as it was
+        page.locator("#far").click()
+        wait_status(page, "Page 3 of 3.")
+        page.wait_for_function(seen)
+        page.get_by_role("button", name="Previous page").click()
+        wait_status(page, "Page 2 of 3.")
+
+
+def test_a_start_link_stays_a_file_link_when_the_reader_fails(page, reader_site):
+    page.goto(reader_site.page("deadstart", page_html("missing.pdf", "pdf",
+              head_extra='<a id="start" data-rr-page="2" href="/files/text.pdf#page=2">Start</a>')))
+    page.locator(".fb-open").wait_for()
+    page.wait_for_timeout(500)
+    assert page.locator("#start").get_attribute("href") == "/files/text.pdf#page=2"
+
+
+def test_keys_on_a_chapter_button_do_not_turn_pages(page, reader_site):
+    open_pdf(page, reader_site, name="chapkeys", chapters=CHAPTERS)
+    open_panel(page, "Chapters")
+    page.keyboard.press("End")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(400)
+    assert page.locator(".rr-reader__page-input").input_value() == "1"
+
+
+def test_scroll_view_keeps_the_page_asked_for_and_survives_a_height_only_resize(page, reader_site):
+    page.set_viewport_size({"width": 1000, "height": 900})
+    open_pdf(page, reader_site, name="flowhold")
+    page.get_by_role("button", name="Scroll view").click()
+    wait_status(page, "Page 1 of 3.")
+    for _ in range(6):
+        page.get_by_role("button", name="Zoom out").click()
+    page.evaluate("location.hash = '#page-2'")
+    wait_status(page, "Page 2 of 3.")
+    page.wait_for_timeout(500)
+    assert page.locator(".rr-reader__page-input").input_value() == "2"
+    page.evaluate("document.querySelector('.rr-reader__leaf canvas').dataset.kept = '1'")
+    page.set_viewport_size({"width": 1000, "height": 840})
+    page.wait_for_timeout(500)
+    assert page.locator(".rr-reader__leaf canvas[data-kept]").count() == 1
+
+
+def test_a_download_address_that_leaves_the_site_by_two_slashes_is_dropped(page, reader_site):
+    open_pdf(page, reader_site, name="dlslash",
+             downloads='[{"label":"Good","url":"/files/text.pdf"},{"label":"Sly","url":"//evil.test/x.pdf"}]')
+    open_panel(page, "Download")
+    assert "Good" in page.locator(".rr-reader__downloads").inner_text()
+    assert "Sly" not in page.locator(".rr-reader__downloads").inner_text()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_enlarge_on_a_phone_is_not_narrower_than_a_page_that_runs_edge_to_edge(browser, reader_site, width):
+    # The rooms give a phone's whole width to the page; the enlarged reader kept its padding and was 17px narrower.
+    ctx, pg = _fresh(browser, width, 844)
+    try:
+        open_pdf(pg, reader_site, name="phonewide", features="spread,search,lightbox")
+        pg.add_style_tag(content="body{margin:0!important;padding:0!important}"
+                         ".rr-reader:not(.rr-reader--lightbox){padding-inline:0!important;border-inline:0!important;margin-inline:0!important}"
+                         ".rr-reader:not(.rr-reader--lightbox) .rr-reader__stage{padding:0!important;border-inline:0!important}")
+        avail = pg.evaluate("document.documentElement.clientWidth")
+        pg.locator(".rr-reader__btn--enlarge").evaluate("b => b.click()")     # it may sit behind More
+        pg.wait_for_timeout(600)
+        stage = pg.evaluate("""() => { const s = document.querySelector('.rr-reader__stage'), c = getComputedStyle(s);
+            return s.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight); }""")
+        assert stage >= avail - 1
+    finally:
+        ctx.close()
+
+
+# ---- rotate (0.16.0) -----------------------------------------------------------
+
+_TURN = """() => { const b = [...document.querySelectorAll('.rr-reader__pagebox')].find(x => x.offsetWidth && x.querySelector('.rr-reader__textlayer span'));
+    if (!b) return null;
+    const p = b.getBoundingClientRect(), c = b.querySelector('canvas').getBoundingClientRect();
+    const t = [...b.querySelectorAll('.rr-reader__textlayer span')].find(x => /camera contract/.test(x.textContent));
+    if (!t) return null;
+    const r = t.getBoundingClientRect(), st = document.querySelector('.rr-reader__stage');
+    return {w: c.width, h: c.height, over: st.scrollWidth - st.clientWidth,
+            x: (r.left + r.width / 2 - p.left) / p.width, y: (r.top + r.height / 2 - p.top) / p.height, tall: r.height > r.width}; }"""
+
+
+def _turned(pg, wide):
+    pg.wait_for_function(f"w => {{ const m = ({_TURN})(); return m && (m.w > m.h) === w; }}", arg=wide)
+    return pg.evaluate(_TURN)
+
+
+@pytest.mark.parametrize("size", [(1280, 800), (390, 844)])
+def test_rotate_turns_the_page_and_its_words_and_four_turns_bring_it_back(browser, reader_site, size):
+    ctx, pg = _fresh(browser, *size, stored="single")
+    try:
+        open_pdf(pg, reader_site, name="turn")
+        was = _turned(pg, False)
+        turn = pg.locator(".rr-reader__btn--rotate")
+        turn.click()
+        wait_status(pg, "Page 1 of 3, turned 90 degrees.")
+        m = _turned(pg, True)
+        # Clockwise: what was y down the page is now y in from the right edge.
+        assert m["tall"] and abs(m["x"] - (1 - was["y"])) < 0.02 and abs(m["y"] - was["x"]) < 0.02
+        assert m["over"] <= 0
+        pg.locator(".rr-reader__stage").focus()
+        pg.keyboard.press("r")
+        wait_status(pg, "Page 1 of 3, turned 180 degrees.")
+        m = _turned(pg, False)
+        assert abs(m["x"] - (1 - was["x"])) < 0.02 and abs(m["y"] - (1 - was["y"])) < 0.02
+        turn.click()
+        wait_status(pg, "Page 1 of 3, turned 270 degrees.")
+        m = _turned(pg, True)
+        assert m["tall"] and abs(m["x"] - was["y"]) < 0.02 and abs(m["y"] - (1 - was["x"])) < 0.02
+        turn.click()
+        wait_status(pg, "Page 1 of 3.")
+        m = _turned(pg, False)
+        assert abs(m["w"] - was["w"]) <= 1 and abs(m["x"] - was["x"]) < 0.01
+    finally:
+        ctx.close()
+
+
+def test_a_turn_stays_with_its_page(browser, reader_site):
+    ctx, pg = _fresh(browser, 1280, 800, stored="single")
+    try:
+        open_pdf(pg, reader_site, name="turnkeep")
+        pg.get_by_role("button", name="Rotate page").click()
+        wait_status(pg, "Page 1 of 3, turned 90 degrees.")
+        pg.get_by_role("button", name="Next page").click()
+        wait_status(pg, "Page 2 of 3.")
+        _turned(pg, False)
+        pg.get_by_role("button", name="Previous page").click()
+        wait_status(pg, "Page 1 of 3, turned 90 degrees.")
+        _turned(pg, True)
+    finally:
+        ctx.close()
+
+
+def test_rotate_turns_both_pages_of_a_spread(browser, reader_site):
+    ctx, pg = _fresh(browser, 1280, 800)
+    try:
+        open_pdf(pg, reader_site, name="turntwo", ready="Pages 1 and 2 of 3.")
+        pg.get_by_role("button", name="Rotate page").click()
+        wait_status(pg, "Pages 1 and 2 of 3, turned 90 degrees.")
+        sizes = pg.evaluate("[...document.querySelectorAll('.rr-reader__canvas')].map(c => [c.offsetWidth, c.offsetHeight])")
+        assert len(sizes) == 2 and all(w > h for w, h in sizes)
+        assert _turned(pg, True)["over"] <= 0
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("width", [1280, 390])
+def test_rotate_in_the_scroll_view_turns_the_page_being_read(browser, reader_site, width):
+    ctx, pg = _fresh(browser, width, 800, stored="scroll")
+    try:
+        open_pdf(pg, reader_site, name="turnflow")
+        pg.locator(".rr-reader__btn--rotate").click()
+        wait_status(pg, "Page 1 of 3, turned 90 degrees.")
+        _turned(pg, True)
+        leaves = pg.evaluate("[...document.querySelectorAll('.rr-reader__leaf')].map(l => [l.offsetWidth, l.offsetHeight])")
+        assert leaves[0][0] > leaves[0][1] and all(w < h for w, h in leaves[1:])
+        assert pg.evaluate("(s => s.scrollWidth - s.clientWidth)(document.querySelector('.rr-reader__stage'))") <= 0
+    finally:
+        ctx.close()
+
+
+def test_rotate_can_be_turned_off(page, reader_site):
+    open_pdf(page, reader_site, name="noturn", features="spread,search,no-rotate")
+    assert page.locator(".rr-reader__btn--rotate").count() == 0
+    page.locator(".rr-reader__stage").focus()
+    page.keyboard.press("r")
+    page.wait_for_timeout(200)
+    assert status(page) == "Page 1 of 3."
+
+
+# ---- the image viewer (0.16.0) -------------------------------------------------
+
+def _open_picture(pg, reader_site, file, name):
+    pg.goto(reader_site.page(name, page_html(file, "png")))
+    pg.wait_for_function("() => { const i = document.querySelector('.rr-reader__image');"
+                         " return i && i.naturalWidth && i.parentElement.style.width; }")
+
+
+_PICTURE = """() => { const R = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.width, r.height]; },
+  s = document.querySelector('.rr-reader__image-stage'), i = document.querySelector('.rr-reader__image').getBoundingClientRect(), f = s.getBoundingClientRect();
+  return { pic: [i.width, i.height], frame: R('.rr-reader__image-stage'), over: [s.scrollWidth - s.clientWidth, s.scrollHeight - s.clientHeight],
+    left: i.left - f.left + s.scrollLeft, top: i.top - f.top + s.scrollTop, page: document.documentElement.scrollWidth - innerWidth }; }"""
+
+
+@pytest.mark.parametrize("width,height", [(1280, 720), (390, 844)])
+@pytest.mark.parametrize("file", ["photo.png", "tall.png"])
+def test_a_picture_shows_whole_and_turns_whole(browser, reader_site, width, height, file):
+    ctx, pg = _fresh(browser, width, height)
+    try:
+        _open_picture(pg, reader_site, file, f"pic-{width}-{file[:4]}")
+        up = pg.evaluate(_PICTURE)
+        assert up["over"] == [0, 0] and up["pic"][1] <= height * 0.8
+        pg.get_by_role("button", name="Rotate picture").click()
+        on = pg.evaluate(_PICTURE)
+        assert on["over"] == [0, 0] and on["page"] <= 0   # nothing cut off, the page no wider
+        assert (on["pic"][0] > on["pic"][1]) != (up["pic"][0] > up["pic"][1])
+        assert status(pg) == "Picture turned 90 degrees."
+    finally:
+        ctx.close()
+
+
+@pytest.mark.parametrize("width,height", [(1280, 720), (390, 844)])
+def test_a_zoomed_picture_scrolls_to_every_edge_in_a_frame_that_stays_put(browser, reader_site, width, height):
+    ctx, pg = _fresh(browser, width, height)
+    try:
+        _open_picture(pg, reader_site, "photo.png", f"zoom-{width}")
+        before = pg.evaluate(_PICTURE)
+        for _ in range(8):
+            pg.get_by_role("button", name="Zoom in").click()
+        m = pg.evaluate(_PICTURE)
+        assert m["pic"][0] > m["frame"][0] and m["over"][0] > 0
+        assert m["left"] >= 0 and m["top"] >= 0                    # the near edges can be reached
+        assert abs(m["frame"][0] - before["frame"][0]) < 1 and m["page"] <= 0
+    finally:
+        ctx.close()
+
+
+def test_one_picture_has_no_page_buttons_and_the_frame_takes_the_keyboard(page, reader_site):
+    _open_picture(page, reader_site, "photo.png", "pic-keys")
+    assert not page.get_by_role("button", name="Next page").is_visible()
+    page.locator(".rr-reader__image-stage").focus()
+    page.keyboard.press("r")
+    assert status(page) == "Picture turned 90 degrees."
+
+
+@pytest.mark.parametrize("width", [360, 390])
+def test_rotate_adds_no_row_of_buttons_on_a_phone(browser, reader_site, width):
+    ctx, pg = _fresh(browser, width, 800)
+    rows = ("() => new Set([...document.querySelectorAll('.rr-reader__toolbar button')].filter(b => b.offsetWidth)"
+            ".map(b => Math.round(b.getBoundingClientRect().top))).size")
+    try:
+        open_pdf(pg, reader_site, name=f"rows-{width}", features="spread,search,lightbox")
+        with_it = pg.evaluate(rows)
+        pg.evaluate("document.querySelector('.rr-reader__btn--rotate').style.display = 'none'")
+        assert with_it == pg.evaluate(rows)
     finally:
         ctx.close()

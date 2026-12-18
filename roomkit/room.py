@@ -162,6 +162,9 @@ SEARCH_GENEROUS_CSS = (TEMPLATES / "room" / "search-generous.css").read_text(enc
 # Entity index and entity pages (pack features.entities), styled by entities.css.
 # Without the feature it does not ship.
 ENTITIES_CSS = (TEMPLATES / "room" / "entities.css").read_text(encoding="utf-8")
+# The enhanced entity index controls are progressive: the HTML remains complete
+# without this script, and packs without exported controls do not ship it.
+ROOM_ENTITIES_JS = (TEMPLATES / "room" / "room-entities.js").read_text(encoding="utf-8")
 # The collections page, collection pages and the index's collections table (pack
 # features.collections), styled by collections.css; room-collections.js runs their
 # search, filters and sorts. Without the feature neither ships.
@@ -185,6 +188,10 @@ ROOM_GALLERY_JS = (TEMPLATES / "room" / "room-gallery.js").read_text(encoding="u
 # is added to room.css and room-pager.js loads there, with the size written in.
 PAGER_CSS = (TEMPLATES / "room" / "pager.css").read_text(encoding="utf-8")
 ROOM_PAGER_JS = (TEMPLATES / "room" / "room-pager.js").read_text(encoding="utf-8")
+
+
+# The record page's visitor count (pack layout.views, the route that keeps it).
+ROOM_VIEWS_JS = (TEMPLATES / "room" / "room-views.js").read_text(encoding="utf-8")
 
 
 def pager_js(size: int) -> str:

@@ -14,6 +14,12 @@
               <p>This browser cannot show the PDF here. Use the links above.</p>
             </object>
           </noscript>
+{% elif r.audio and not r.gate %}
+          <noscript>
+            <audio class="rr-reader__audio" controls preload="metadata" src="{{ r.reader_url }}" aria-label="{{ r.title }} (audio recording)">
+              <p>This browser cannot play this audio recording inline. Use the links above.</p>
+            </audio>
+          </noscript>
 {% endif %}
 {% endmacro %}
 {% if not r.has_file %}
@@ -21,6 +27,15 @@
 {% endif %}
 {% if r.read_aloud %}
   <div class="rr-reader rr-reader--text-only" data-slug="{{ r.slug }}" data-title="{{ r.title }}" data-pages-url="{{ r.pages_url }}" data-read-aloud tabindex="-1"></div>
+{% endif %}
+{% elif r.video %}
+  <div class="room__video">
+    <video class="room__video-player" controls preload="metadata" playsinline src="{{ r.reader_url }}"{% if r.poster_url %} poster="{{ r.poster_url }}"{% endif %} aria-label="{{ r.title }} (video)">
+      <p>This browser cannot play this video inline. Use the links below.</p>
+    </video>
+{{ links(r) }}  </div>
+{% if r.view_note %}
+  <p class="room__view-note">The player streams a copy of this video in a web container. The picture and sound are the same; nothing was re-encoded. Download and Open give you the original file.</p>
 {% endif %}
 {% elif not r.mount %}
   <div class="room__download">
@@ -33,18 +48,23 @@
       </p>
     <button type="button" class="room__btn room__gate-open" data-room-gate-open hidden>Show document</button>
   </div>
-  <div class="rr-reader" data-gate-file-url="{{ r.reader_url }}" data-ext="{{ r.ext }}" data-mime="{{ r.mime }}" data-slug="{{ r.slug }}" data-title="{{ r.title }}"{% if r.snapshot_kind %} data-archive="{{ r.snapshot_kind }}"{% if r.snapshot_page %} data-archive-page="{{ r.snapshot_page }}"{% endif %}{% if r.snapshot_ts %} data-archive-ts="{{ r.snapshot_ts }}"{% endif %}{% endif %}{% if r.poster_url %} data-poster="{{ r.poster_url }}"{% endif %}{% if r.pages_url %} data-pages-url="{{ r.pages_url }}"{% endif %} data-features="{{ r.features }}" tabindex="-1" hidden>
+  <div class="rr-reader" data-gate-file-url="{{ r.reader_url }}" data-ext="{{ r.ext }}" data-mime="{{ r.mime }}"{% if r.view_mime %} data-view-mime="{{ r.view_mime }}"{% endif %}{% if r.transcript_url %} data-transcript-url="{{ r.transcript_url }}"{% endif %}{% if r.peaks %} data-peaks="{{ r.peaks }}"{% endif %} data-slug="{{ r.slug }}" data-title="{{ r.title }}"{% if r.snapshot_kind %} data-archive="{{ r.snapshot_kind }}"{% if r.snapshot_page %} data-archive-page="{{ r.snapshot_page }}"{% endif %}{% if r.snapshot_ts %} data-archive-ts="{{ r.snapshot_ts }}"{% endif %}{% endif %}{% if r.poster_url %} data-poster="{{ r.poster_url }}"{% endif %}{% if r.pages_url %} data-pages-url="{{ r.pages_url }}"{% endif %} data-features="{{ r.features }}" tabindex="-1" hidden>
     <p class="rr-reader__status" data-reader-status role="status" aria-live="polite"></p>
     <div class="rr-reader__fallback" data-reader-fallback>
 {{ links(r) }}    </div>
   </div>
 {% else %}
-  <div class="rr-reader" data-file-url="{{ r.reader_url }}" data-ext="{{ r.ext }}" data-mime="{{ r.mime }}" data-slug="{{ r.slug }}" data-title="{{ r.title }}"{% if r.snapshot_kind %} data-archive="{{ r.snapshot_kind }}"{% if r.snapshot_page %} data-archive-page="{{ r.snapshot_page }}"{% endif %}{% if r.snapshot_ts %} data-archive-ts="{{ r.snapshot_ts }}"{% endif %}{% endif %}{% if r.poster_url %} data-poster="{{ r.poster_url }}"{% endif %}{% if r.pages_url %} data-pages-url="{{ r.pages_url }}"{% endif %}{% if r.read_aloud %} data-read-aloud{% endif %} data-features="{{ r.features }}">
+{% if r.chapter_note is defined and r.chapter_note %}  <p class="room__chapter-note">{{ r.chapter_note }} <a href="{{ r.file_url }}#page={{ r.chapter_start }}" data-rr-page="{{ r.chapter_start }}">Start at page {{ r.chapter_start }}</a></p>
+{% endif %}  <div class="rr-reader" data-file-url="{{ r.reader_url }}" data-ext="{{ r.ext }}" data-mime="{{ r.mime }}"{% if r.view_mime %} data-view-mime="{{ r.view_mime }}"{% endif %}{% if r.transcript_url %} data-transcript-url="{{ r.transcript_url }}"{% endif %}{% if r.peaks %} data-peaks="{{ r.peaks }}"{% endif %} data-slug="{{ r.slug }}" data-title="{{ r.title }}"{% if r.snapshot_kind %} data-archive="{{ r.snapshot_kind }}"{% if r.snapshot_page %} data-archive-page="{{ r.snapshot_page }}"{% endif %}{% if r.snapshot_ts %} data-archive-ts="{{ r.snapshot_ts }}"{% endif %}{% endif %}{% if r.poster_url %} data-poster="{{ r.poster_url }}"{% endif %}{% if r.pages_url %} data-pages-url="{{ r.pages_url }}"{% endif %}{% if r.read_aloud %} data-read-aloud{% endif %}{% if r.downloads is defined and r.downloads %} data-downloads="{{ r.downloads }}"{% endif %}{% if r.share_url is defined and r.share_url %} data-share-url="{{ r.share_url }}"{% endif %}{% if r.chapters is defined and r.chapters %} data-chapters="{{ r.chapters }}"{% endif %} data-features="{{ r.features }}">
     <p class="rr-reader__status" data-reader-status role="status" aria-live="polite"></p>
     <div class="rr-reader__fallback" data-reader-fallback>
 {{ links(r) }}    </div>
   </div>
 {% if r.view_note %}
+{% if r.audio %}
+  <p class="room__view-note">The player streams a compressed web copy of this recording to load faster. Download and Open give you the original archival file.</p>
+{% else %}
   <p class="room__view-note">The reader shows a copy of this PDF arranged to load faster. Every page is identical. Download and Open give you the original file.</p>
+{% endif %}
 {% endif %}
 {% endif %}

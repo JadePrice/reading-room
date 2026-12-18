@@ -1,0 +1,17 @@
+{%- macro entity_icon(kind) -%}
+<svg class="room__esvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+{%- if kind == "federal" -%}<path d="M3 9h18M5 9l7-5 7 5M6 10v8M10 10v8M14 10v8M18 10v8M3 20h18"/>
+{%- elif kind == "state" -%}<path d="M4 10h16M6 10a6 6 0 0 1 12 0M7 11v7M12 11v7M17 11v7M4 20h16"/>
+{%- elif kind == "local" -%}<path d="M3 10h18M5 10l7-5 7 5M6 11v8h12v-8M10 19v-5h4v5M3 21h18"/>
+{%- elif kind == "police" -%}<path d="M12 3l7 3v5c0 4.5-2.7 7.8-7 10-4.3-2.2-7-5.5-7-10V6l7-3zM9 12l2 2 4-4"/>
+{%- elif kind == "oversight" -%}<path d="M12 4v15M5 7h14M3 7l-3 6h6L3 7zm18 0l-3 6h6l-3-6zM7 20h10"/>
+{%- elif kind == "legislature" -%}<path d="M4 5h16M6 5v4M10 5v4M14 5v4M18 5v4M3 9h18M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18"/>
+{%- elif kind == "court" -%}<path d="M3 8h18M5 8l7-4 7 4M7 9v8M12 9v8M17 9v8M4 20h16M3 20h18"/>
+{%- elif kind == "agency" -%}<path d="M4 5h16v15H4zM7 8h2M11 8h2M15 8h2M7 12h2M11 12h2M15 12h2M10 20v-4h4v4"/>
+{%- elif kind == "vendor" -%}<path d="M12 3l8 5v8l-8 5-8-5V8l8-5zM4 8l8 5 8-5M12 13v8"/>
+{%- elif kind == "org" -%}<circle cx="12" cy="5" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M12 7v5M10.5 13l-4 3M13.5 13l4 3"/>
+{%- elif kind == "program" -%}<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9l3 3-3 3M13 15h3"/>
+{%- elif kind == "location" -%}<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0z"/><circle cx="12" cy="10" r="2"/>
+{%- endif -%}
+</svg>
+{%- endmacro -%}

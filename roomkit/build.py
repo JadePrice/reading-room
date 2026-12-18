@@ -79,9 +79,11 @@ from . import css as CSS
 from . import entities as E
 from . import head_meta as HM
 from . import machine_text as MT
+from . import mobile_feed as MF
 from . import pack as P
 from . import page_text as PT
 from . import passages as PS
+from . import pwa as PWA
 from . import redirects as RD
 from . import room as R
 from . import search as S
@@ -91,6 +93,7 @@ from . import tools as T
 from . import topics as TP
 from . import view as V
 from .manifest import (
+    AUDIO,
     IMAGE,
     PDF,
     READER,
@@ -172,6 +175,8 @@ def _module(ext: str) -> str:
         return "rr-reader-table.js"
     if ext in TEXT:
         return "rr-reader-text.js"
+    if ext in AUDIO:
+        return "rr-reader-audio.js"
     raise ValueError(ext)  # manifest.parse already refused it
 
 
@@ -183,9 +188,8 @@ def _engine_scripts(doc: Document, at: str) -> list[str]:
     if doc.ext not in READER:
         return []
     assets = at + "assets/"
+    # pdf.js is an ES module: the reader loads it from rr-config.js, not from a script tag.
     scripts = [f"{assets}rr-config.js", f"{assets}vendor/rr-reader/rr-reader.js"]
-    if doc.ext in PDF:
-        scripts.append(f"{assets}vendor/pdfjs/pdf.min.js")
     scripts.append(f"{assets}vendor/rr-reader/modules/{_module(doc.ext)}")
     return scripts
 
@@ -217,6 +221,15 @@ def _engine_files(engine: Path) -> dict[str, bytes]:
     return out
 
 
+def _pdfjs_folders(engine: Path) -> dict[str, bytes]:
+    """pdf.js's decoders for scans, and the older pdf.js for older browsers. Both are asked for
+    by name in a folder named for a version, so they keep their names (_fingerprint never
+    sees them)."""
+    root = engine / "vendor/pdfjs"
+    return {f"assets/vendor/pdfjs/{p.relative_to(root).as_posix()}": p.read_bytes()
+            for p in sorted(root.glob("*/*")) if p.is_file()}
+
+
 # --- pages: the shared templates, in the room's own chrome ---------------------
 
 def pack_dir(site: str) -> Path:
@@ -242,7 +255,12 @@ def _pack(m: Manifest, pack: dict | None) -> dict:
 
 def _page(main: str, content: dict, at: str, head: dict, scripts: list[str], pack: dict) -> str:
     """One page: the room's content element in the room's own chrome from the pack."""
-    return R.render("room/base.html", V.page_view(main, content, at, head, scripts, V.chrome_view(pack, at)))
+    chrome = V.chrome_view(pack, at)
+    if PWA.active(pack):
+        chrome["pwa"] = {"manifest": PWA.enabled(pack), "sw": True,
+                         "apple_icon": PWA.apple_touch_icon(pack, at)}
+        scripts = [*scripts, f"{at}assets/rr-sw-register.js"]
+    return R.render("room/base.html", V.page_view(main, content, at, head, scripts, chrome))
 
 
 def _has_mount(doc: Document) -> bool:
@@ -267,6 +285,8 @@ def _doc_page(doc: Document, m: Manifest, at: str, noindex: bool, pack: dict,
         scripts.append(f"{at}assets/room-tools.js")  # before the tools that register with it
     if V.read_aloud_on(doc, pack):
         scripts.append(f"{at}assets/rr-read-aloud.js")
+    if V.views_url(pack):
+        scripts.append(f"{at}assets/room-views.js")
     return _page("room/document.html", V.doc_view(doc, m, at, pack), at, head, scripts, pack)
 
 
@@ -321,7 +341,8 @@ def _entity_index_page(m: Manifest, at: str, noindex: bool, pack: dict) -> str:
     head = HM.head(m.head_meta, ix["path"],
                    V.head(ix["head_title"], noindex, ix["url"],
                           V.social(ix["title"], ix.get("description", ""), ix["url"], "", m.site.title)))
-    return _page("room/entities.html", V.entity_index_view(m, at, pack), at, head, [], pack)
+    scripts = [f"{at}assets/room-entities.js"] if E.has_controls(m.entities) else []
+    return _page("room/entities.html", V.entity_index_view(m, at, pack), at, head, scripts, pack)
 
 
 def _entity_page(p: dict, m: Manifest, at: str, noindex: bool, pack: dict,
@@ -409,7 +430,10 @@ def _share_cards(m: Manifest, pack: dict, root: Path) -> tuple[dict[str, bytes],
     og:image is the final one and a changed title, logo or thumbnail is a new URL, which
     is what makes Facebook scrape it again."""
     s, ident = m.site, pack["identity"]
-    logo = (root / ident["logo"]["src"]).read_bytes() if ident.get("logo") else None
+    # identity.card_logo, when set, is the image drawn on the cards (a square-ish mark reads in
+    # their square logo box; a wide header lockup shrinks to a sliver there). Else the header logo.
+    card = ident.get("card_logo") or (ident["logo"]["src"] if ident.get("logo") else None)
+    logo = (root / card).read_bytes() if card else None
     footer = (s.base_url + s.room_path).split("://", 1)[-1].rstrip("/")
     site_name = ident.get("name") or s.title
     pages = (getattr(m, "collections", None) or {}).get("pages", [])
@@ -497,6 +521,20 @@ def _404_page(m: Manifest, at: str, pack: dict) -> str:
     return _page("room/404.html", V.not_found_view(m, at, pack), at, head, [], pack)
 
 
+def _offline_page(m: Manifest, at: str, pack: dict) -> str:
+    head = V.head(f"Offline | {m.site.title}", True)
+    nf = V.not_found_view(m, at, pack)
+    room_label = nf["not_found"]["room_label"]
+    content = {
+        **nf,
+        "offline": {
+            "crumbs": [{"label": room_label, "url": at}, {"label": "Offline", "url": ""}],
+            "room_label": room_label,
+        },
+    }
+    return _page("room/offline.html", content, at, head, [], pack)
+
+
 def _search_handoff(m: Manifest, at: str, pack: dict) -> str:
     """The server-search param the room must hand back to the site, or "".
 
@@ -504,12 +542,14 @@ def _search_handoff(m: Manifest, at: str, pack: dict) -> str:
     the room at /reading-room/, the form at /reading-room/?rr_search=). Apache
     then finds the room's directory and serves index.html, so WordPress would
     never see the query. A room mounted anywhere else (staging) sends its form to
-    the live URL, which WordPress still serves, and needs nothing.
+    the live URL, which WordPress still serves, and needs nothing. With `nojs`
+    (site A), only the form's hidden marker hands off; the param itself stays in
+    the room, whose script answers it.
     """
     ss = m.site.index.get("server_search")
     if not (ss and pack.get("features", {}).get("server-search")):
         return ""
-    return ss["param"] if urlparse(ss["action"]).path == at else ""
+    return ss.get("nojs", ss["param"]) if urlparse(ss["action"]).path == at else ""
 
 
 def _topic_handoffs(m: Manifest, at: str, pack: dict) -> tuple[str, ...]:
@@ -530,7 +570,7 @@ def _exts(images: bool, theme: tuple[str, ...]) -> str:
 def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool = False,
               search_param: str = "", theme: tuple[str, ...] = (),
               moved: list[tuple[str, str]] | tuple = (),
-              html_cache: str = CACHE_HTML) -> str:
+              html_cache: str = CACHE_HTML, mobile_feed: bool = False, pwa: bool = False) -> str:
     # Thumbnails are hashed assets too; their extensions are named only in a room
     # that ships them, so a room without changes no byte. The same for machine text:
     # a .txt file is a page (the HTML cache policy) in UTF-8, as the site sends it.
@@ -554,6 +594,7 @@ def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool
         *RD.htaccess_lines(at, list(moved)),
         *handoff,
         *(["AddCharset UTF-8 .txt"] if text else []),
+        *(["AddType application/manifest+json .webmanifest"] if pwa else []),
         "<IfModule mod_headers.c>",
         f'<FilesMatch "\\.[0-9a-f]{{12}}\\.({exts})$">',
         f'Header set Cache-Control "{CACHE_ASSET}"',
@@ -561,6 +602,12 @@ def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool
         '<FilesMatch "\\.(html|txt)$">' if text else '<FilesMatch "\\.html$">',
         f'Header set Cache-Control "{html_cache}"',
         "</FilesMatch>",
+        *(["<FilesMatch \"^manifest\\.v1\\.json$\">",
+           'Header set Cache-Control "no-cache"',
+           "</FilesMatch>"] if mobile_feed else []),
+        *(["<FilesMatch \"^(sw\\.js|sw-revoked\\.json)$\">",
+           'Header set Cache-Control "no-cache"',
+           "</FilesMatch>"] if pwa else []),
         *([f'Header always set Content-Security-Policy "{_policy(csp)}"'] if csp else []),
         "</IfModule>",
         "",
@@ -570,7 +617,7 @@ def _htaccess(at: str, images: bool = False, csp: bool | str = False, text: bool
 def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, text: bool = False,
            search_param: str = "", topic_params: tuple[str, ...] = (), theme: tuple[str, ...] = (),
            moved: list[tuple[str, str]] | tuple = (),
-           html_cache: str = CACHE_HTML) -> str:
+           html_cache: str = CACHE_HTML, mobile_feed: bool = False, pwa: bool = False) -> str:
     """The .htaccess's rules for an nginx host (pack `nginx.root`, site A's $SITE_A_HOST).
 
     One location the site's server block includes. A file the room has is served
@@ -607,6 +654,24 @@ def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, te
         "    # Server config (.htaccess, this file) is never served.",
         "    location ~ /\\. { return 404; }",
         *RD.nginx_lines(at, list(moved)),
+        *([f'    location = {at}mobile/manifest.v1.json {{',
+           *headers("no-cache"),
+           "        try_files $uri /index.php?$args;",
+           "    }"] if mobile_feed else []),
+        *([f'    location = {at}sw.js {{',
+           *headers("no-cache"),
+           "        try_files $uri /index.php?$args;",
+           "    }",
+           f'    location = {at}sw-revoked.json {{',
+           *headers("no-cache"),
+           "        try_files $uri /index.php?$args;",
+           "    }",
+           f'    location = {at}manifest.webmanifest {{',
+           "        types { application/manifest+json webmanifest; }",
+           "        default_type application/manifest+json;",
+           *headers(html_cache),
+           "        try_files $uri /index.php?$args;",
+           "    }"] if pwa else []),
         f'    location ~ "\\.[0-9a-f]{{12}}\\.({exts})$" {{',
         *headers(CACHE_ASSET),
         "        try_files $uri /index.php?$args;",
@@ -625,7 +690,8 @@ def _nginx(at: str, root: str, images: bool = False, csp: bool | str = False, te
 
 
 def _pages_headers(at: str, csp: bool | str = False, site: str = "",
-                   html_cache: str = CACHE_HTML) -> str:
+                   html_cache: str = CACHE_HTML, mobile_feed: bool = False,
+                   pwa: bool = False) -> str:
     """The room's header rules for Cloudflare Pages (pack `host`).
 
     Pages has no .htaccess and no nginx: it reads one root `_headers` file, 100
@@ -659,6 +725,27 @@ def _pages_headers(at: str, csp: bool | str = False, site: str = "",
         f"  Cache-Control: {CACHE_ASSET}",
         "",
     ]
+    if mobile_feed:
+        rules += [
+            f"{at}mobile/manifest.v1.json",
+            "  ! Cache-Control",
+            "  Cache-Control: no-cache",
+            "",
+        ]
+    if pwa:
+        rules += [
+            f"{at}sw.js",
+            "  ! Cache-Control",
+            "  Cache-Control: no-cache",
+            "",
+            f"{at}sw-revoked.json",
+            "  ! Cache-Control",
+            "  Cache-Control: no-cache",
+            "",
+            f"{at}manifest.webmanifest",
+            "  Content-Type: application/manifest+json",
+            "",
+        ]
     return "\n".join([
         f"# roomkit {site or 'room'} {at} -- the room's rules for Cloudflare Pages (build.py _pages_headers).",
         "# A fragment, not a file to serve: the publish script splices it into the site's",
@@ -719,7 +806,7 @@ def _theme_files(pack: dict, root: Path) -> dict[str, tuple[str, bytes]]:
     two names; the same bytes twice, one."""
     ident = pack["identity"]
     srcs = [f["src"] for f in pack.get("fonts", [])]
-    srcs += [ident["logo"]["src"]] if ident.get("logo") else []
+    srcs += [ident["logo"][k] for k in ("src", "src_dark") if ident["logo"].get(k)] if ident.get("logo") else []
     srcs += [ident["favicon"]] if ident.get("favicon") else []
     a11y = pack.get("a11y_toolbar")
     srcs += [a11y["icon_font"], a11y["contrast_css"]] if a11y else []
@@ -762,7 +849,8 @@ def _a11y_css(pack: dict, root: Path, urls: dict[str, str]) -> str:
 
 
 def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex: bool = False,
-           pack: dict | None = None, indexer: S.Indexer | None = None) -> dict[str, bytes]:
+           pack: dict | None = None, indexer: S.Indexer | None = None,
+           with_power_maps: bool = False) -> dict[str, bytes]:
     """Every output file of the room, keyed by its path in the tree.
 
     `mount` serves the tree somewhere other than the site's room_path (staging:
@@ -771,6 +859,8 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
     the site pack; without one, the manifest's site's pack (`site.template`), or
     the default. `indexer` builds the corpus search index when the pack turns it
     on (default: the pinned Pagefind; tests pass search.stand_in).
+    `with_power_maps` adds the pack's power-maps.mobile.json to the mobile feed
+    (the CLI's builds do; a direct call stays independent of live map data).
     """
     at = mount or m.site.room_path
     try:
@@ -801,16 +891,30 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
         raise ValueError("snapshot records require pack features.web-archive")
     text_docs = [d for d in m.documents if PT.on(d, pack)]
     html_cache = pack.get("html_cache") or CACHE_HTML
+    mobile_feed = MF.enabled(pack)
+    pwa_on = PWA.enabled(pack)
+    pwa_unreg = PWA.unregister(pack)
+    pwa_active = PWA.active(pack)
+    if pwa_on:
+        pwa_problems = PWA.validate_pwa(pack, root)
+        if pwa_problems:
+            raise ValueError("pwa refused:\n" + "\n".join(f"   {x}" for x in pwa_problems))
     share_files, cards = _share_cards(m, pack, root) if _share_cards_on(pack, m) else ({}, {})
     files: dict[str, bytes] = {
         "assets/rr-config.js": _config(at, m.passages["api"] if m.passages else "",
                                         any(d.snapshot.get("kind") == "wacz" for d in m.documents)).encode(),
         **_engine_files(engine),
     }
+    if pwa_active:
+        files["assets/rr-sw-register.js"] = (R.TEMPLATES / "room" / "rr-sw-register.js").read_bytes()
+    if pwa_on:
+        files.update(PWA.icon_files(pack, root))
     if pack.get("host") == "cloudflare-pages":
         files[HEADERS_ROOM] = _pages_headers(at, _pack_csp(pack),
                                              pack["identity"]["site"],
-                                             html_cache=html_cache).encode()
+                                             html_cache=html_cache,
+                                             mobile_feed=mobile_feed,
+                                             pwa=pwa_active).encode()
     for d in m.documents:
         if V.thumb_path(d):
             files[V.thumb_path(d)] = thumb_bytes(d.index["thumb"])
@@ -841,8 +945,12 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
         files["assets/rr-read-aloud.js"] = READ_ALOUD_JS.read_bytes()
     if m.collections:
         files["assets/room-collections.js"] = R.ROOM_COLLECTIONS_JS.encode()
+    if E.has_controls(m.entities):
+        files["assets/room-entities.js"] = R.ROOM_ENTITIES_JS.encode()
     if V.gallery_on(pack):
         files["assets/room-gallery.js"] = R.ROOM_GALLERY_JS.encode()
+    if V.views_url(pack):
+        files["assets/room-views.js"] = R.ROOM_VIEWS_JS.encode()
     if V.page_size(pack):
         files["assets/room-pager.js"] = R.pager_js(V.page_size(pack)).encode()
     if search:
@@ -863,6 +971,8 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
         files[B.SITEMAP] = B.sitemap_xml(B.urls(m, facet_pages, [room + PT.text_path(d) for d in text_docs]
                                                 if PT.indexed(pack) else [])).encode()
     files["404.html"] = _404_page(m, at, pack).encode()
+    if pwa_on:
+        files["offline/index.html"] = _offline_page(m, at, pack).encode()
     if m.entities:
         if m.entities["index"]:
             files[m.entities["index"]["path"] + "index.html"] = _entity_index_page(m, at, noindex, pack).encode()
@@ -889,6 +999,8 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
             pages_list = []
             for p in d.pages:
                 p_dict = {"n": p.n, "provenance": p.provenance, "text": p.text}
+                if p.source:
+                    p_dict["source"] = p.source
                 if p.image_url:
                     p_dict["image_url"] = p.image_url
                 if p.boxes:
@@ -924,13 +1036,42 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
     files[HTACCESS] = _htaccess(at, any(V.thumb_path(d) for d in m.documents) or bool(share_files),
                                 _pack_csp(pack), bool(m.machine_text) or bool(text_docs),
                                 _search_handoff(m, at, pack), theme_exts, moved,
-                                html_cache=html_cache).encode()
+                                html_cache=html_cache, mobile_feed=mobile_feed, pwa=pwa_active).encode()
     if pack.get("nginx"):
         files[NGINX] = _nginx(at, pack["nginx"]["root"], any(V.thumb_path(d) for d in m.documents) or bool(share_files),
                               _pack_csp(pack), bool(m.machine_text) or bool(text_docs),
                               _search_handoff(m, at, pack), _topic_handoffs(m, at, pack), theme_exts,
-                              moved, html_cache=html_cache).encode()
+                              moved, html_cache=html_cache, mobile_feed=mobile_feed, pwa=pwa_active).encode()
     files, assets = _fingerprint(files, at)
+    files.update(_pdfjs_folders(engine))
+    pack_hash = sha256(json.dumps(pack, sort_keys=True).encode())
+    if mobile_feed:
+        pm_file = root / MF.POWER_MAPS_FILE
+        power_maps = (json.loads(pm_file.read_text(encoding="utf-8"))
+                      if with_power_maps and pm_file.is_file() else None)
+        files.update(MF.build_mobile_files(m, files, assets, moved, pack_hash, at, power_maps=power_maps))
+    if pwa_on:
+        files["manifest.webmanifest"] = PWA.manifest_bytes(pack, at, assets)
+        files["sw-revoked.json"] = PWA.revoked_bytes(m, moved)
+    if pwa_active:
+        offline_hash = sha256(files["offline/index.html"]) if "offline/index.html" in files else ""
+        doc_slugs_hash = sha256(json.dumps(sorted(d.slug for d in m.documents)).encode())
+        pwa_version = sha256(
+            f"{pack_hash}:{offline_hash}:{doc_slugs_hash}:{json.dumps(assets, sort_keys=True)}".encode()
+        )
+        sw_search_params: list[str] = []
+        ss = m.site.index.get("server_search") if isinstance(m.site.index, dict) else None
+        if isinstance(ss, dict) and ss.get("param"):
+            sw_search_params.append(str(ss["param"]))
+        if isinstance(m.topics, dict):
+            for page in m.topics.get("pages", []):
+                if isinstance(page, dict):
+                    sp = (page.get("search") or {}).get("param")
+                    if sp:
+                        sw_search_params.append(str(sp))
+        files["sw.js"] = PWA.sw_bytes(
+            at, pwa_version, unregister=pwa_unreg, search_params=tuple(sorted(set(sw_search_params)))
+        )
     lock = {"roomkit": ROOMKIT_VERSION,
             "schema": m.schema_version,
             "engine": (engine / "VERSION").read_text().strip(),
@@ -938,7 +1079,7 @@ def render(m: Manifest, engine: Path = ENGINE, mount: str | None = None, noindex
             "mount": at,
             "noindex": noindex,
             # The pack is an input like the manifest: a menu or token change shows up here.
-            "pack": sha256(json.dumps(pack, sort_keys=True).encode()),
+            "pack": pack_hash,
             "assets": assets,
             **({"search": {"pagefind": S.PAGEFIND_VERSION if indexer is None else "stand-in",
                            "input": sha256(json.dumps(S.pages(m, at), sort_keys=True).encode())}} if search else {}),

@@ -62,10 +62,18 @@ from urllib.parse import unquote, urlsplit
 FEATURE = "entities"
 SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 RESERVED = {"assets", "pagefind", "404.html", "index.html", "room.lock.json"}
+ICONS = frozenset({"agency", "court", "federal", "legislature", "local", "location",
+                   "org", "oversight", "police", "program", "state", "vendor"})
+INDEX_SORTS = ("default", "count-desc", "alpha")
 
 
 def enabled(pack: dict) -> bool:
     return bool(pack.get("features", {}).get(FEATURE))
+
+
+def has_controls(block: dict | None) -> bool:
+    index = block.get("index") if isinstance(block, dict) else None
+    return bool(isinstance(index, dict) and any(index.get(k) for k in ("search", "filters", "sort")))
 
 
 def gate(m, pack: dict):
@@ -141,6 +149,15 @@ def _entity_ref(e: object, where: str, problems: list[str]) -> str:
     for k in ("count", "kind"):
         if k in e and not _text(e[k], optional=True):
             problems.append(f"{where} {e['type']}/{e['slug']}: {k} is not text")
+    if "code" in e and not _text(e["code"], optional=True):
+        problems.append(f"{where} {e['type']}/{e['slug']}: code is not text")
+    if e.get("icon") and e["icon"] not in ICONS:
+        problems.append(f"{where} {e['type']}/{e['slug']}: unknown icon {e['icon']!r}")
+    if "match" in e and not _text(e["match"], optional=True):
+        problems.append(f"{where} {e['type']}/{e['slug']}: match is not text")
+    if "tags" in e and not (isinstance(e["tags"], list)
+                            and all(isinstance(t, str) and SLUG.match(t) for t in e["tags"])):
+        problems.append(f"{where} {e['type']}/{e['slug']}: tags is not a list of slugs")
     return key(e["type"], e["slug"])
 
 
@@ -256,15 +273,64 @@ def parse(raw: object, base_url: str, room_path: str, doc_slugs: set[str]) -> tu
             if not isinstance(groups, list):
                 problems.append("entities index.groups is not a list")
                 groups = []
+            if "no_matches" in index and not _text(index["no_matches"], optional=True):
+                problems.append("entities index.no_matches is not text")
+            search = index.get("search")
+            if search is not None:
+                if not isinstance(search, dict) or not _text(search.get("label")) or not _text(search.get("placeholder")):
+                    problems.append("entities index.search is not {label, placeholder}")
+                elif search.get("status") and (not isinstance(search["status"], str)
+                                               or "{shown}" not in search["status"]
+                                               or "{total}" not in search["status"]):
+                    problems.append("entities index.search.status must contain {shown} and {total}")
+            filters = index.get("filters")
+            fvals: set[str] = set()
+            if filters is not None:
+                options = filters.get("options") if isinstance(filters, dict) else None
+                if (not isinstance(filters, dict) or not _text(filters.get("label"))
+                        or not _text(filters.get("group_label")) or not isinstance(options, list) or not options):
+                    problems.append("entities index.filters is not {label, group_label, options: [...]}")
+                else:
+                    for option in options:
+                        if not (isinstance(option, dict) and SLUG.match(str(option.get("value", "")))
+                                and _text(option.get("label"))):
+                            problems.append("entities index.filters has an invalid option")
+                        else:
+                            fvals.add(option["value"])
+                    if len(fvals) != len(options):
+                        problems.append("entities index.filters options are not unique")
+            sort = index.get("sort")
+            if sort is not None:
+                options = sort.get("options") if isinstance(sort, dict) else None
+                if not (isinstance(sort, dict) and _text(sort.get("label"))
+                        and isinstance(options, list) and options):
+                    problems.append("entities index.sort is not {label, options: [...]}")
+                else:
+                    values = []
+                    for option in options:
+                        if not (isinstance(option, dict) and option.get("value") in INDEX_SORTS
+                                and _text(option.get("label"))):
+                            problems.append("entities index.sort has an invalid option")
+                        else:
+                            values.append(option["value"])
+                    if len(set(values)) != len(values):
+                        problems.append("entities index.sort options are not unique")
             for g in groups:
                 if not (isinstance(g, dict) and SLUG.match(str(g.get("type", ""))) and _text(g.get("heading"))
                         and _text(g.get("count", ""), optional=True) and isinstance(g.get("entities"), list)):
                     problems.append("an entities index group is not {type, heading, count?, entities}")
                     continue
+                if g.get("icon") and g["icon"] not in ICONS:
+                    problems.append(f"entities index {g['type']}: unknown icon {g['icon']!r}")
                 for e in g["entities"]:
                     k = _entity_ref(e, "entities index", problems)
                     if k and k not in keys:
                         problems.append(f"entities index lists {k}, which has no page")
+                    # Tags are checked against the filter options only when there are
+                    # options; an index without filters has nothing to check them against.
+                    for tag in e.get("tags", []) if isinstance(e, dict) and filters is not None else []:
+                        if tag not in fvals:
+                            problems.append(f"entities index {k}: tag {tag!r} is not a filter option")
             out_index = {**index, "path": rest}
     for p in out_pages:
         al = p.get("alongside")

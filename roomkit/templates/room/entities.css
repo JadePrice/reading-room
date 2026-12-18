@@ -13,3 +13,28 @@
 /* :where() keeps this at .room__badge's own weight, so a pack's badge styling (extra_css) still wins. */
 #room-content :where(.room__edocs) .room__badge{color:var(--room-ink-soft);font-size:.75rem;padding:1px 6px}
 #room-content .room__edocs .room__item-meta{flex-basis:auto;margin-left:auto}
+#room-content .room__econtrols{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-bottom:20px}
+#room-content .room__efield{display:flex;flex-direction:column;gap:4px;min-width:min(280px,100%);color:var(--room-ink-soft);font-size:.85rem}
+#room-content .room__efield input,#room-content .room__efield select{min-height:44px;padding:8px 10px;border:1px solid var(--room-rule);background:var(--room-surface);color:var(--room-ink)}
+#room-content .room__efilters{display:flex;flex-wrap:wrap;gap:6px;min-height:44px;align-items:end}
+#room-content .room__efilters button{min-height:44px;padding:8px 12px;border:1px solid var(--room-rule);border-radius:999px;background:var(--room-surface);color:var(--room-ink);cursor:pointer}
+#room-content .room__efilters button[aria-pressed="true"]{background:var(--room-accent);color:var(--room-on-accent)}
+#room-content .room__efilters button:focus-visible,#room-content .room__efield input:focus-visible,#room-content .room__efield select:focus-visible{outline:3px solid var(--room-focus);outline-offset:2px}
+#room-content .room__estatus{flex-basis:100%;margin:0;color:var(--room-ink-soft);font-size:.85rem}
+#room-content .room__egroup-icon,#room-content .room__eicon{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
+#room-content .room__eicon{color:var(--room-ink-soft)}
+#room-content .room__item:hover .room__eicon{color:var(--room-accent)}
+#room-content [data-room-entities-index] .room__egroup .room__chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:10px}
+#room-content [data-room-entities-index] .room__egroup .room__chips li{min-width:0}
+#room-content [data-room-entities-index] .room__egroup .room__chips .room__item{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:10px 12px}
+#room-content [data-room-entities-index] .room__item-label{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+#room-content .room__ecode{flex:0 0 auto;font-family:var(--room-font-mono);font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;padding:1px 5px;border:1px solid var(--room-rule);border-radius:3px;color:var(--room-ink-soft)}
+#room-content .room__eweight{display:inline-flex;align-items:flex-end;gap:2px;margin-left:6px;vertical-align:middle}
+#room-content .room__eweight i{display:block;width:3px;background:var(--room-rule)}
+#room-content .room__eweight i:nth-child(1){height:4px}
+#room-content .room__eweight i:nth-child(2){height:6px}
+#room-content .room__eweight i:nth-child(3){height:8px}
+#room-content .room__eweight i:nth-child(4){height:10px}
+#room-content .room__eweight i:nth-child(5){height:12px}
+#room-content .room__eweight--1 i:nth-child(-n+1),#room-content .room__eweight--2 i:nth-child(-n+2),#room-content .room__eweight--3 i:nth-child(-n+3),#room-content .room__eweight--4 i:nth-child(-n+4),#room-content .room__eweight--5 i{background:var(--room-accent)}
+#room-content [hidden]{display:none!important}

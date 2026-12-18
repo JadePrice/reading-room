@@ -1,0 +1,906 @@
+{
+ "engine_version": "0.18.0",
+ "generated_by": "reading-room-reader/contract/gen_mobile_vectors.js",
+ "search": {
+  "pages": [
+   {
+    "n": 1,
+    "text": "Agreement between the City of Example and Flock Safety for automated license plate readers."
+   },
+   {
+    "n": 2,
+    "text": "The vendor retains data for 30 days. Data retention is governed by section 4.2."
+   },
+   {
+    "n": 3,
+    "text": "The clerk sent three screenshots; the council president sent corrected ones."
+   },
+   {
+    "n": 4,
+    "text": ""
+   },
+   {
+    "n": 5,
+    "text": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung."
+   },
+   {
+    "n": 6,
+    "text": "Line one\nline two   with   spaces\tand a tab. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end."
+   },
+   {
+    "n": 7,
+    "text": "Pre-retention review; nonretention clause; RETENTION in capitals."
+   }
+  ],
+  "cases": [
+   {
+    "query": "retention",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 42,
+      "offset_end": 51
+     },
+     {
+      "page_number": 6,
+      "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end.",
+      "offset_start": 346,
+      "offset_end": 355
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": 4,
+      "offset_end": 13
+     }
+    ]
+   },
+   {
+    "query": "data retention",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 19,
+      "offset_end": 23
+     }
+    ]
+   },
+   {
+    "query": "Flock Safety",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 1,
+      "snippet": "Agreement between the City of Example and Flock Safety for automated license plate readers.",
+      "offset_start": 42,
+      "offset_end": 47
+     }
+    ]
+   },
+   {
+    "query": "flock contract",
+    "limit": 50,
+    "result": []
+   },
+   {
+    "query": "ret",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 11,
+      "offset_end": 14
+     },
+     {
+      "page_number": 5,
+      "snippet": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung.",
+      "offset_start": 12,
+      "offset_end": 15
+     },
+     {
+      "page_number": 6,
+      "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end.",
+      "offset_start": 346,
+      "offset_end": 349
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": 4,
+      "offset_end": 7
+     }
+    ]
+   },
+   {
+    "query": "re",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 1,
+      "snippet": "Agreement between the City of Example and Flock Safety for automated license plate readers.",
+      "offset_start": null,
+      "offset_end": null
+     },
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": null,
+      "offset_end": null
+     },
+     {
+      "page_number": 3,
+      "snippet": "The clerk sent three screenshots; the council president sent corrected ones.",
+      "offset_start": null,
+      "offset_end": null
+     },
+     {
+      "page_number": 5,
+      "snippet": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung.",
+      "offset_start": null,
+      "offset_end": null
+     },
+     {
+      "page_number": 6,
+      "snippet": "Line one line two with spaces and a tab. xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…",
+      "offset_start": null,
+      "offset_end": null
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": null,
+      "offset_end": null
+     }
+    ]
+   },
+   {
+    "query": "30 days",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 31,
+      "offset_end": 35
+     }
+    ]
+   },
+   {
+    "query": "retención",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 5,
+      "snippet": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung.",
+      "offset_start": 12,
+      "offset_end": 19
+     }
+    ]
+   },
+   {
+    "query": "über",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 5,
+      "snippet": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung.",
+      "offset_start": 66,
+      "offset_end": 69
+     }
+    ]
+   },
+   {
+    "query": "speicherung",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 5,
+      "snippet": "Política de retención: los datos se eliminan después de 30 días. Über die Speicherung.",
+      "offset_start": 74,
+      "offset_end": 85
+     }
+    ]
+   },
+   {
+    "query": "council president screenshots",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 3,
+      "snippet": "The clerk sent three screenshots; the council president sent corrected ones.",
+      "offset_start": 21,
+      "offset_end": 32
+     }
+    ]
+   },
+   {
+    "query": "zzz-no-match",
+    "limit": 50,
+    "result": []
+   },
+   {
+    "query": "",
+    "limit": 50,
+    "result": []
+   },
+   {
+    "query": "   ",
+    "limit": 50,
+    "result": []
+   },
+   {
+    "query": "section 4.2",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 67,
+      "offset_end": 74
+     }
+    ]
+   },
+   {
+    "query": "a b c d e f g h i j retention",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 42,
+      "offset_end": 51
+     },
+     {
+      "page_number": 6,
+      "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end.",
+      "offset_start": 346,
+      "offset_end": 355
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": 4,
+      "offset_end": 13
+     }
+    ]
+   },
+   {
+    "query": "RETENTION",
+    "limit": 50,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 42,
+      "offset_end": 51
+     },
+     {
+      "page_number": 6,
+      "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end.",
+      "offset_start": 346,
+      "offset_end": 355
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": 4,
+      "offset_end": 13
+     }
+    ]
+   },
+   {
+    "query": "retention",
+    "limit": 1,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 42,
+      "offset_end": 51
+     }
+    ]
+   },
+   {
+    "query": "retention",
+    "limit": 0,
+    "result": [
+     {
+      "page_number": 2,
+      "snippet": "The vendor retains data for 30 days. Data retention is governed by section 4.2.",
+      "offset_start": 42,
+      "offset_end": 51
+     },
+     {
+      "page_number": 6,
+      "snippet": "…xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx retention at the end.",
+      "offset_start": 346,
+      "offset_end": 355
+     },
+     {
+      "page_number": 7,
+      "snippet": "Pre-retention review; nonretention clause; RETENTION in capitals.",
+      "offset_start": 4,
+      "offset_end": 13
+     }
+    ]
+   }
+  ]
+ },
+ "csv": [
+  {
+   "name": "simple",
+   "text": "a,b,c\n1,2,3\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "a",
+     "b",
+     "c"
+    ],
+    [
+     "1",
+     "2",
+     "3"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "quoted comma and doubled quote",
+   "text": "name,note\n\"Smith, J.\",\"said \"\"no\"\"\"\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "name",
+     "note"
+    ],
+    [
+     "Smith, J.",
+     "said \"no\""
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "embedded newline",
+   "text": "id,text\n1,\"line one\nline two\"\n2,plain\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "id",
+     "text"
+    ],
+    [
+     "1",
+     "line one\nline two"
+    ],
+    [
+     "2",
+     "plain"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "crlf",
+   "text": "a,b\r\n1,2\r\n3,4\r\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "1",
+     "2"
+    ],
+    [
+     "3",
+     "4"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "tab autodetect",
+   "text": "col1\tcol2\tcol3\nx\ty\tz\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "col1",
+     "col2",
+     "col3"
+    ],
+    [
+     "x",
+     "y",
+     "z"
+    ]
+   ],
+   "detected": "\t"
+  },
+  {
+   "name": "comma wins tie",
+   "text": "a,b\tc\n1,2\t3\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "a",
+     "b\tc"
+    ],
+    [
+     "1",
+     "2\t3"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "empty fields",
+   "text": ",,\n1,,3\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "",
+     "",
+     ""
+    ],
+    [
+     "1",
+     "",
+     "3"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "no trailing newline",
+   "text": "a,b\n1,2",
+   "delimiter": null,
+   "rows": [
+    [
+     "a",
+     "b"
+    ],
+    [
+     "1",
+     "2"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "explicit tsv",
+   "text": "a,b\tc\n",
+   "delimiter": "\t",
+   "rows": [
+    [
+     "a,b",
+     "c"
+    ]
+   ],
+   "detected": "\t"
+  },
+  {
+   "name": "blank last line kept off",
+   "text": "a\n\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "a"
+    ]
+   ],
+   "detected": ","
+  },
+  {
+   "name": "unicode",
+   "text": "ciudad,año\nExample,2026\n",
+   "delimiter": null,
+   "rows": [
+    [
+     "ciudad",
+     "año"
+    ],
+    [
+     "Example",
+     "2026"
+    ]
+   ],
+   "detected": ","
+  }
+ ],
+ "spread": [
+  {
+   "pairing": "record",
+   "total": 1,
+   "n": 1,
+   "pages": [
+    1,
+    null
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 2,
+   "n": 1,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 2,
+   "n": 2,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 3,
+   "n": 1,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 3,
+   "n": 2,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 3,
+   "n": 3,
+   "pages": [
+    3,
+    null
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 4,
+   "n": 1,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 4,
+   "n": 2,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 4,
+   "n": 3,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 4,
+   "n": 4,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 5,
+   "n": 1,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 5,
+   "n": 2,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 5,
+   "n": 3,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 5,
+   "n": 4,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 5,
+   "n": 5,
+   "pages": [
+    5,
+    null
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 1,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 2,
+   "pages": [
+    1,
+    2
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 3,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 4,
+   "pages": [
+    3,
+    4
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 5,
+   "pages": [
+    5,
+    6
+   ]
+  },
+  {
+   "pairing": "record",
+   "total": 6,
+   "n": 6,
+   "pages": [
+    5,
+    6
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 1,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 2,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 2,
+   "n": 2,
+   "pages": [
+    2,
+    null
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 3,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 3,
+   "n": 2,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 3,
+   "n": 3,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 4,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 4,
+   "n": 2,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 4,
+   "n": 3,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 4,
+   "n": 4,
+   "pages": [
+    4,
+    null
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 5,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 5,
+   "n": 2,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 5,
+   "n": 3,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 5,
+   "n": 4,
+   "pages": [
+    4,
+    5
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 5,
+   "n": 5,
+   "pages": [
+    4,
+    5
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 1,
+   "pages": [
+    null,
+    1
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 2,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 3,
+   "pages": [
+    2,
+    3
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 4,
+   "pages": [
+    4,
+    5
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 5,
+   "pages": [
+    4,
+    5
+   ]
+  },
+  {
+   "pairing": "book",
+   "total": 6,
+   "n": 6,
+   "pages": [
+    6,
+    null
+   ]
+  }
+ ],
+ "messages": {
+  "cite_page_fallback": "The exact passage could not be resolved here; this cites the page.",
+  "cite_unresolved": "This passage could not be resolved, so no citation is offered."
+ },
+ "limits": {
+  "search_default_limit": 50,
+  "search_max_limit": 200,
+  "spread_min_width": 760
+ }
+}

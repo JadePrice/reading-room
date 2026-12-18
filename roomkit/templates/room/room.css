@@ -31,7 +31,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__stats{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:16px;color:var(--room-page-ink-soft)}
 #room-content .room__stat{font-family:var(--room-font-display);font-size:1.4rem;font-weight:700;color:var(--room-page-ink);margin-right:.25em}
 #room-content .room__head-link{margin-top:12px;color:var(--room-page-ink-soft)}
-#room-content .room__notice{max-width:var(--room-measure);margin:0 0 24px;padding:14px 18px;border-left:4px solid var(--room-accent);background:var(--room-surface);color:var(--room-ink);border-radius:4px}
+#room-content .room__notice{max-width:var(--room-measure);margin:0 0 24px;padding:14px 18px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);color:var(--room-ink);border-radius:var(--room-radius)}
 #room-content .room__gate{margin:16px 0 24px;padding:12px 16px;background:var(--room-surface);border:1px solid var(--room-rule);border-radius:var(--room-radius)}
 #room-content .room__gate .rr-reader__fallback-links{margin-bottom:8px}
 #room-content .room__notice h2{font-size:.85rem;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
@@ -65,7 +65,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content a.room__btn{color:var(--room-on-accent)}
 #room-content a.room__btn--ghost{color:var(--room-ink)}
 #room-content .room__btn:hover{text-decoration:underline}
-#room-content .room__cite-text{font-size:.92rem;color:var(--room-ink);padding:10px 12px;border-left:3px solid var(--room-rule);background:var(--room-surface-sunk);border-radius:0 6px 6px 0;overflow-wrap:anywhere;margin-bottom:10px}
+#room-content .room__cite-text{font-size:.92rem;color:var(--room-ink);padding:10px 12px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);border-radius:6px;overflow-wrap:anywhere;margin-bottom:10px}
 #room-content .room__cite-copy[data-copied="1"]{border-color:var(--room-link);color:var(--room-link)}
 #room-content .room__cite-switcher{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 #room-content .room__cite-tab{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--room-rule);border-radius:var(--room-radius-pill,9999px);background:transparent;color:var(--room-ink-soft);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
@@ -78,7 +78,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__chips{display:flex;flex-wrap:wrap;gap:6px}
 #room-content .room__links{display:grid;gap:8px}
 #room-content .room__item{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;max-width:100%;color:var(--room-ink)}
-#room-content .room__chips .room__item{padding:4px 10px;border:1px solid var(--room-rule);border-left-width:3px;border-radius:4px;background:var(--room-surface-sunk);text-decoration:none}
+#room-content .room__chips .room__item{padding:4px 10px;border:1px solid var(--room-rule);border-radius:4px;background:var(--room-surface-sunk);text-decoration:none}
 #room-content .room__chips a.room__item:hover{border-color:var(--room-link)}
 #room-content a.room__item .room__item-label{color:var(--room-link);text-decoration:underline}
 #room-content .room__item-kind{font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;color:var(--room-ink-soft)}
@@ -127,10 +127,10 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content.room--doc .room__shell--record>*{order:20;margin:0;min-width:0}
 #room-content.room--doc .room__shell--record>.room__topline{order:1;margin:0}
 #room-content.room--doc .room__shell--record>.room__head{order:2;max-width:none}
-#room-content.room--doc .room__shell--record>.room__notice{order:3;max-width:none;padding:8px 12px}
+#room-content.room--doc .room__shell--record>.room__notice{order:4;max-width:none;padding:8px 12px}
 #room-content.room--doc .room__shell--record>.room__notice h2{margin-bottom:2px}
 #room-content.room--doc .room__shell--record>.room__notice p+p{margin-top:4px}
-#room-content.room--doc .room__shell--record>.room__jump{order:4}
+#room-content.room--doc .room__shell--record>.room__jump{order:3}
 #room-content.room--doc .room__shell--record>.room__body{display:contents}
 #room-content.room--doc .room__shell--record .room__reader{order:5}
 #room-content.room--doc .room__shell--record>.room__header-meta{order:9}
@@ -146,9 +146,14 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content.room--doc .room__shell--record .room__more summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
 #room-content.room--doc .room__shell--record .room__more[open] .room__more-closed,#room-content.room--doc .room__shell--record .room__more:not([open]) .room__more-open{display:none}
 #room-content.room--doc .room__shell--record .room__jump{margin:0}
-#room-content.room--doc .room__shell--record .room__jump ul{flex-direction:row;flex-wrap:nowrap;gap:8px}
-#room-content.room--doc .room__shell--record .room__jump li{flex:1 1 0;min-width:0}
-#room-content.room--doc .room__shell--record .room__jump a{width:100%;justify-content:center;padding:8px 6px}
+#room-content.room--doc .room__shell--record .room__jump ul{flex-direction:row;flex-wrap:wrap;gap:8px}
+#room-content.room--doc .room__shell--record .room__jump li{flex:1 1 auto;min-width:0}
+#room-content.room--doc .room__shell--record .room__jump a{width:100%;justify-content:center;padding:8px 6px;overflow-wrap:normal;word-break:normal;hyphens:manual;white-space:nowrap}
+/* Largest text step: the tab row wraps whole words, never breaks inside one; the crumbs and the
+   theme pill share a wrapping row with a gap, so the pill drops below the breadcrumb, not onto the text-size control. */
+#room-content.room--doc .room__shell--record>.room__topline{flex-wrap:wrap;gap:8px 16px}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs{flex:1 1 14rem;min-width:0}
+#room-content.room--doc .room__shell--record>.room__topline .room__toggle{flex:0 0 auto;margin-inline-start:auto}
 #room-content.room--doc .room__shell--record .room__reader{padding:8px}
 #room-content.room--doc .room__shell--record .room__badge{font-size:.75rem;letter-spacing:.03em;padding:1px 5px}
 #room-content.room--doc .room__shell--record .room__titlerow{gap:4px 8px}
@@ -164,14 +169,14 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__finder{background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-rule);border-radius:var(--room-radius);padding:16px 20px;margin-bottom:24px}
 #room-content .room__search{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 16px;align-items:end}
 #room-content .room__search--server{margin-bottom:16px}
-#room-content .room__field{display:grid;gap:4px;min-width:0}
+#room-content .room__field{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
 #room-content .room__field--q{grid-column:1/-1}
 #room-content .room__field select{width:100%}
 #room-content .room__jump summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--room-page-link)}
 #room-content .room__jump details ul{margin-top:8px}
-#room-content .room__field label{font-size:.8rem;font-weight:700;letter-spacing:.04em;color:var(--room-ink-soft)}
+#room-content .room__field label{font-size:.85rem;font-weight:700;letter-spacing:.04em;color:var(--room-ink-soft)}
 #room-content .room__field input,#room-content .room__field select{min-height:44px;padding:8px 12px;border:1px solid var(--room-ink-soft);border-radius:8px;background:var(--room-surface);color:var(--room-ink);font:inherit;max-width:100%}
-#room-content .room__field--buttons{display:flex;gap:8px}
+#room-content .room__field--buttons{display:flex;flex-wrap:wrap;gap:8px}
 #room-content .room__count{margin-top:12px;font-size:.9rem;color:var(--room-ink-soft)}
 #room-content .room__more-filters{grid-column:1/-1}
 #room-content .room__more-filters>summary{display:inline-flex;align-items:center;gap:.35em;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-link)}
@@ -185,6 +190,8 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__newest-list a{font-weight:700}
 #room-content .room__newest-meta{display:block;font-size:.9rem;color:var(--room-page-ink-soft)}
 #room-content .room__section{margin-bottom:40px;scroll-margin-top:16px}
+/* Lazy rendering: off-screen sections skip style and layout until near the viewport. Cards stay in the HTML. */
+#room-content .room__section{content-visibility:auto;contain-intrinsic-size:auto 640px}
 #room-content .room__section-h{font-size:1.4rem;color:var(--room-page-ink);padding-bottom:8px;border-bottom:1px solid var(--room-rule);margin-bottom:16px}
 #room-content .room__section-n{font-family:var(--room-font-body);font-size:.85rem;font-weight:600;color:var(--room-page-ink-soft);margin-left:.4em}
 #room-content .room__section-empty{color:var(--room-page-ink-soft)}
@@ -223,3 +230,159 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__tab[aria-selected="true"]:hover{border-bottom-color:var(--room-link)}
 @media (min-width:760px){#room-content .room__newest-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px}#room-content .room__newest--thumb{grid-template-columns:96px 1fr}#room-content .room__newest--thumb>.room__newest-img{width:96px}}
 #room-content .room__finder[data-room-compact] .room__field--buttons{grid-column:1/-1}
+@media (max-width:959px){#room-content .room__finder[data-room-compact] .room__field:has(>[data-room-sort]){grid-column:1/-1}}
+@media (min-width:960px){
+#room-content .room__finder[data-room-compact] .room__search{grid-template-columns:minmax(220px,1.4fr) repeat(2,minmax(105px,.7fr)) minmax(200px,1.2fr) auto}
+#room-content .room__finder[data-room-compact] .room__field--q{grid-column:1/-2;grid-row:1}
+#room-content .room__finder[data-room-compact] .room__field--buttons{grid-column:-2/-1;grid-row:1}
+#room-content .room__finder[data-room-compact] .room__field:has(>[data-room-facet="group"]){grid-column:auto}
+#room-content .room__finder[data-room-compact] .room__more-filters{grid-column:auto}
+#room-content .room__finder[data-room-compact] .room__more-filters[open]{grid-column:1/-1}
+}
+/* Attachments (2026-12-15): full width under the details, in columns, folded past ATTACHMENTS_FOLD_AT files
+   (view.py) so a record that carried hundreds does not run the page tens of thousands of px long. */
+#room-content .room__fold{margin-top:12px}
+#room-content .room__fold>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content .room__attach-list{list-style:none;margin:8px 0 0;padding:0}
+#room-content .room__attach-list>li{display:grid;gap:2px 24px;grid-template-columns:minmax(0,1fr);padding:10px 4px;border-top:1px solid var(--room-rule);overflow-wrap:anywhere}
+#room-content .room__attach-list>li[hidden]{display:none}
+@media (min-width:760px){#room-content .room__attach-list>li{grid-template-columns:minmax(0,1fr) minmax(0,16rem)}#room-content .room__attach-pages{grid-column:2;grid-row:1/span 2}#room-content .room__attach-list .room__note{grid-column:1}}
+#room-content .room__attach-list--long{max-height:34rem;overflow:auto}
+#room-content .room__attach-list--long:focus-visible{outline:3px solid var(--room-focus);outline-offset:2px}
+#room-content .room__attach-title{font-weight:600}
+#room-content .room__attach-pages a{display:inline-block;padding:4px 2px}
+#room-content .room__here{margin:0 0 8px;padding:10px 12px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);color:var(--room-ink)}
+#room-content .room__attach-filter{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:8px 0}
+#room-content .room__attach-filter[hidden]{display:none}
+#room-content .room__attach-filter input,#room-content .room__attach-filter select{min-height:44px;margin-left:6px;padding:8px 10px;border:1px solid var(--room-ink-soft);border-radius:var(--room-radius);background:var(--room-surface);color:var(--room-ink);font:inherit;max-width:100%;box-sizing:border-box}
+@media (max-width:759px){#room-content.room--doc .room__shell--record .room__body>.room__attachments{order:6}}
+/* Share buttons, collection and record pages (moved from collections.css 2026-12-15). */
+#room-content .room__cshare{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#room-content .room__share-btn,#room-content a.room__share-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-rule);border-radius:var(--room-radius-pill);font-size:.85rem;font-weight:600;text-decoration:none;cursor:pointer}
+#room-content .room__share-btn--fb,#room-content a.room__share-btn--fb{color:var(--room-link)}
+#room-content .room__share-btn:hover,#room-content a.room__share-btn:hover{border-color:var(--room-accent);text-decoration:underline}
+#room-content .room__share-btn:focus-visible{outline:3px solid var(--room-focus);outline-offset:2px}
+#room-content .room__share-status{font-size:.85rem;color:var(--room-page-ink-soft)}
+/* Record share row: links, not a wall of buttons; 44px tap height kept. */
+#room-content .room__dshare{margin-top:6px;font-size:.85rem}
+#room-content .room__dshare>summary{width:max-content;list-style:none;cursor:pointer}
+#room-content .room__dshare>summary::-webkit-details-marker{display:none}
+#room-content .room__share-options{gap:0 4px}
+#room-content .room__share-options .room__share-btn,#room-content .room__share-options a.room__share-btn{min-height:44px;padding:0 6px;border:0;background:none;box-shadow:none;color:var(--room-link);font-weight:600;text-decoration:underline;text-underline-offset:.15em;font-size:.85rem;font-family:inherit;letter-spacing:0;text-transform:none}
+#room-content .room__notice-more>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content .room__notice-lead{font-weight:700}
+#room-content .room__notice-more p{margin-top:6px}
+@media (max-width:759px){#room-content.room--doc .room__shell--record>.room__notice p{font-size:.88rem;line-height:1.45}}
+#room-content .room__chapter-note{margin:0 0 8px}
+#room-content .room__chapter-note a{display:inline-block;padding:10px 0;font-weight:700;color:var(--room-page-link)}
+/* The document up the page (owner, 2026-12-15): what sits above the reader on a record page is
+   kept to a few lines. The breadcrumb stops at the collection (the title is the heading right
+   under it); the summary shows one line and opens in place, and so does a long notice when the pack gives
+   it a line to keep in view (notice_leads), never otherwise; the reader's own heading stays
+   for screen readers. */
+#room-content.room.room--doc:has(.room__shell--record){padding-top:8px}
+#room-content.room.room--doc .room__shell.room__shell--record{padding-top:8px}
+#room-content.room--doc .room__shell--record>.room__topline{margin-bottom:8px;padding-bottom:4px}
+@media (min-width:760px){#room-content.room--doc .room__shell--record>.room__topline{flex-wrap:nowrap}}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:last-child:not(:first-child){display:none}
+#room-content.room--doc .room__shell--record .room__reader-h{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])){display:flex;align-items:center;gap:0 14px;padding:0 12px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])) h2{flex:none;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>p{display:none}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>.room__notice-lead{display:block;flex:1 1 0;min-width:0;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice .room__notice-more{flex:none}
+@media (min-width:760px) and (max-width:959px){
+#room-content.room--doc .room__shell--record .room__title{font-size:1.5rem;line-height:1.25;letter-spacing:normal}
+#room-content.room--doc .room__shell--record .room__head{max-width:none;margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#room-content.room--doc .room__shell--record .room__more{display:block}
+#room-content.room--doc .room__shell--record .room__more summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content.room--doc .room__shell--record .room__more[open] .room__more-closed,#room-content.room--doc .room__shell--record .room__more:not([open]) .room__more-open{display:none}
+#room-content.room--doc .room__shell--record>.room__notice{max-width:none;margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__jump{margin-bottom:8px}
+}
+@media (min-width:960px){
+#room-content.room--doc .room__shell--record .room__title{font-size:1.5rem}
+#room-content.room--doc .room__shell--record .room__jump ul{gap:6px}
+#room-content.room--doc .room__shell--record .room__jump a{padding:8px 10px;font-size:.9rem;white-space:nowrap}
+#room-content.room--doc .room__shell--record .room__titlerow{margin-bottom:0}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{-webkit-line-clamp:1}
+#room-content.room--doc .room__shell--record .room__header-meta{margin:0 0 8px;padding:4px 12px;gap:0}
+#room-content.room--doc .room__shell--record .room__jump{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__head{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__notice{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__reader{padding-top:8px}
+}
+@media (max-width:759px){
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:not(:nth-last-child(2)):not(:first-child:last-child){display:none}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2)::before{content:none}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{flex:1 1 0;min-width:0;-webkit-line-clamp:2}
+#room-content.room--doc .room__shell--record .room__more{flex:none}
+}
+/* A wide window goes to the document (owner, 2026-12-16): from 1240px the reader runs past the text
+   column to 32px from each edge, up to 1800px. The header and the details keep the column's width. */
+@media (min-width:1240px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader{--room-reader-w:min(100vw - 64px,1800px);margin-inline:calc((100% - var(--room-reader-w))/2);padding-inline:12px}
+}
+/* The document up the page on a phone (owner, 2026-12-16): above it sit the way back to the collection,
+   the title, one row of links and the notice's line. The date and the summary open from one
+   link. The row is the summary's link and the jump links side by side: the head dissolves into
+   the shell, which wraps. A notice without a line of its own to keep is never shortened. */
+@media (max-width:759px){
+#room-content.room.room--doc .room__shell.room__shell--record{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 14px;padding-top:0}
+#room-content.room--doc .room__shell--record>*{flex:1 0 100%;max-width:100%}
+#room-content.room--doc .room__shell--record>.room__body>*{flex:1 0 100%}
+#room-content.room--doc .room__shell--record>.room__body>:not(.room__reader),#room-content.room--doc .room__shell--record>.room__header-meta{margin-top:8px}
+#room-content.room--doc .room__shell--record>.room__topline{margin-bottom:4px;padding-bottom:0;border:0}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:not(:nth-last-child(2)):not(:only-child){display:none}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2)::before{content:"\2039";margin:0 .35em 0 0}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs ol{flex-wrap:nowrap}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2){display:flex;align-items:center;min-height:44px}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs a{font-size:.88rem;line-height:1.3}
+#room-content.room--doc .room__shell--record>.room__head{display:contents}
+#room-content.room--doc .room__shell--record>.room__head>*{order:2;flex:1 0 100%;max-width:100%}
+#room-content.room--doc .room__shell--record>.room__head>.room__titlerow{margin:0}
+#room-content.room--doc .room__shell--record>.room__head>.room__title,#room-content.room--doc .room__shell--record .room__title{font-size:1.2rem;line-height:1.25}
+#room-content.room--doc .room__shell--record>.room__head:has(.room__more:not([open]))>.room__released{display:none}
+#room-content.room--doc .room__shell--record>.room__head>.room__released{margin:4px 0 0}
+#room-content.room--doc .room__shell--record>.room__head:has(.room__more:not([open]))>.room__lede{display:none}
+#room-content.room--doc .room__shell--record>.room__head>.room__more{order:3;flex:0 0 auto;margin:0}
+#room-content.room--doc .room__shell--record>.room__jump{flex:1 1 0;min-width:min-content}
+#room-content.room--doc .room__shell--record>.room__jump ul{gap:0 14px;flex-wrap:wrap}
+#room-content.room--doc .room__shell--record>.room__jump li{flex:0 0 auto}
+#room-content.room--doc .room__shell--record>.room__jump li:has(a[href="#room-reader"]){display:none}
+#room-content.room--doc .room__shell--record>.room__jump a{width:auto;padding:0;border:0;background:none;box-shadow:none;font-size:.9rem;font-weight:700;text-decoration:underline;text-underline-offset:.15em;color:var(--room-page-link)}
+#room-content.room--doc .room__shell--record>.room__head>.room__more summary{font-size:.9rem}
+#room-content.room--doc .room__shell--record>.room__notice{margin:0 0 8px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])){gap:0 12px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>.room__notice-lead{line-height:1.35;padding:4px 0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])) h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#room-content.room--doc .room__shell--record>.room__notice--fold .room__notice-more>summary{font-size:.88rem}
+#room-content.room--doc .room__shell--record .room__chapter-note{margin:0;font-size:.92rem;line-height:1.4}
+#room-content.room--doc .room__shell--record .room__chapter-note a{padding:4px 0}
+}
+/* One frame around the document, not three (every site since 2026-12-16; first in site A's theme). */
+/* phones: the reader runs edge to edge. It gives back the page's 16px side padding (room.css
+   #room-content), and the section and the engine's own frames (rr-reader-pdf.js: .rr-reader--mounted,
+   .rr-reader__stage) drop their side borders, corners and side padding, so the page image is as wide
+   as the phone instead of sitting in three nested boxes. The top and bottom rules stay to mark where
+   the document starts and ends; the controls and the read-aloud panel keep an inset, and their 44px. */
+@media (max-width:759px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader{margin-inline:-16px;padding:8px 0;border-inline:0;border-radius:0}
+#room-content.room--doc .room__shell--record .room__body>.room__reader>:not(.rr-reader){padding-inline:12px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader>.rr-reader{padding-inline:0;border-inline:0;border-radius:0}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__toolbar{padding-inline:8px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__status{padding-inline:12px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__stage{padding:0;border-inline:0;border-radius:0}
+}
+/* desktop: single clean outer frame on .room__reader without nested inner borders */
+@media (min-width:760px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader>.rr-reader{border:0;border-radius:0;padding:0;background:transparent}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__stage{border:0;border-radius:0}
+}
+/* a video is never wider than the page or taller than the window */
+#room-content .room__video-player{display:block;width:auto;height:auto;max-width:100%;max-height:80vh;margin:0 auto 12px;background:#000}
+/* a record that is not a PDF says what it is: a symbol and a word, and the symbol alone where a page picture would be */
+#room-content .room__media{display:flex;align-items:center;gap:6px;margin:0 0 4px;font-size:.85rem;font-weight:700;color:var(--room-page-ink-soft)}
+#room-content .room__msvg{flex:none}
+#room-content .room__newest-symbol{display:flex;align-items:center;justify-content:center;min-height:72px;color:var(--room-ink-soft)}

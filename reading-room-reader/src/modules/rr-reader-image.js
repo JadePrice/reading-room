@@ -42,11 +42,14 @@
             '.rr-reader__pageinfo{display:inline-flex;align-items:center;gap:.35rem;font-family:var(--rr-mono,ui-monospace,monospace);font-size:.82rem;color:var(--rr-ink-soft,oklch(45% .02 60));margin-left:auto;}',
             '.rr-reader input.rr-reader__page-input{width:3.5rem;min-height:44px;text-align:center;border:1px solid var(--rr-control-border,var(--rr-ink-soft,oklch(45% .02 60)));border-radius:3px;padding:.25rem;background:var(--rr-paper-raised,oklch(99% .004 85));color:var(--rr-ink,oklch(25% .02 60));font-family:var(--rr-mono,ui-monospace,monospace);}',
             '.rr-reader__page-total{color:var(--rr-ink-soft,oklch(45% .02 60));}',
-            '.rr-reader__image-stage{position:relative;max-height:80vh;min-height:240px;overflow:auto;display:flex;justify-content:center;align-items:center;background:var(--rr-paper-raised,oklch(99% .004 85));border:1px solid var(--rr-rule,oklch(85% .012 80));border-radius:3px;padding:.5rem;}',
-            '.rr-reader__image-stage:fullscreen{align-items:center;background:#000;max-height:100vh;}',
-            '.rr-reader__image-wrap{position:relative;display:inline-block;transition:transform 0.15s ease-out;transform-origin:center center;}',
-            '.rr-reader__image{max-width:100%;height:auto;display:block;box-shadow:0 1px 8px rgba(0,0,0,.15);background:#fff;}',
-            '.rr-reader__image-stage:fullscreen .rr-reader__image{max-height:90vh;}',
+            '.rr-reader__image-stage{position:relative;box-sizing:border-box;width:0;min-width:100%;max-height:80vh;min-height:240px;overflow:auto;display:flex;background:var(--rr-paper-raised,oklch(99% .004 85));border:1px solid var(--rr-rule,oklch(85% .012 80));border-radius:3px;padding:.5rem;}',
+            '.rr-reader__image-stage:focus-visible{outline:2px solid var(--rr-focus,oklch(48% .13 25));outline-offset:2px;}',
+            '.rr-reader__image-stage:fullscreen{background:#000;max-height:100vh;}',
+            // The wrap is as big as the picture is drawn, turned or zoomed, so the frame can
+            // scroll to every edge; centered by its margins, which never push it out of reach.
+            '.rr-reader__image-wrap{position:relative;flex:none;margin:auto;}',
+            '.rr-reader__image-turn{position:absolute;transform-origin:center center;}',
+            '.rr-reader .rr-reader__image{width:100%;height:100%;max-width:none;max-height:none;display:block;box-shadow:0 1px 8px rgba(0,0,0,.15);background:#fff;}',
             '.rr-reader__box-overlay{position:absolute;top:0;left:0;right:0;bottom:0;pointer-events:none;}',
             '.rr-reader__box{position:absolute;border:2px solid rgba(220,120,0,.75);background:rgba(255,200,0,.2);border-radius:2px;pointer-events:auto;cursor:pointer;transition:background .1s,border-color .1s;}',
             '.rr-reader__box:hover,.rr-reader__box.is-active{border-color:var(--rr-accent,oklch(48% .13 25));background:rgba(255,180,0,.45);outline:2px solid var(--rr-focus,oklch(48% .13 25));}',
@@ -58,7 +61,7 @@
             '.rr-reader__transcript-body{white-space:pre-wrap;word-break:break-word;font-size:.92rem;}',
             '.rr-reader__transcript-token{cursor:pointer;border-radius:2px;padding:0 1px;}',
             '.rr-reader__transcript-token:hover,.rr-reader__transcript-token.is-active{background:rgba(255,205,0,.45);outline:1px solid var(--rr-accent,oklch(48% .13 25));}',
-            '@media (prefers-reduced-motion:reduce){.rr-reader__image-wrap,.rr-reader__box{transition:none;}}',
+            '@media (prefers-reduced-motion:reduce){.rr-reader__box{transition:none;}}',
             '.rr-reader__transcript-token.rr-tl-hit{background:rgba(255,205,0,.65);}',
             '.rr-reader__find{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0;}',
             '.rr-reader input.rr-reader__find-input{flex:1 1 12rem;min-width:8rem;min-height:44px;padding:.35rem .5rem;font:inherit;border:1px solid var(--rr-control-border,var(--rr-ink-soft,oklch(45% .02 60)));border-radius:3px;background:var(--rr-paper-raised,oklch(99% .004 85));color:var(--rr-ink,oklch(25% .02 60));}',
@@ -104,15 +107,17 @@
 
         // Stage & elements
         var mainLayout = el('div', 'rr-reader__main');
-        var stage = el('div', 'rr-reader__image-stage');
+        var stage = el('div', 'rr-reader__image-stage', { tabindex: '0', role: 'region', 'aria-label': 'Picture' });
         var imgWrap = el('div', 'rr-reader__image-wrap');
+        var turnBox = el('div', 'rr-reader__image-turn');
         var img = el('img', 'rr-reader__image');
         img.alt = title ? ('Scan of ' + title) : 'Document scan';
         img.decoding = 'async';
         var boxOverlay = el('div', 'rr-reader__box-overlay');
 
-        imgWrap.appendChild(img);
-        imgWrap.appendChild(boxOverlay);
+        turnBox.appendChild(img);
+        turnBox.appendChild(boxOverlay);
+        imgWrap.appendChild(turnBox);
         stage.appendChild(imgWrap);
 
         var transcriptPane = el('div', 'rr-reader__transcript-pane');
@@ -139,7 +144,7 @@
         var zoomInBtn = el('button', 'rr-reader__btn rr-reader__btn--zoom', { type: 'button', 'aria-label': 'Zoom in' });
         zoomInBtn.textContent = '+';
 
-        var rotateBtn = el('button', 'rr-reader__btn', { type: 'button', 'aria-label': 'Rotate 90 degrees clockwise' });
+        var rotateBtn = el('button', 'rr-reader__btn', { type: 'button', 'aria-label': 'Rotate picture', title: 'Rotate (R)' });
         rotateBtn.textContent = '↻';
 
         var transcriptToggleBtn = el('button', 'rr-reader__btn', { type: 'button', 'aria-label': 'Toggle OCR transcript', 'aria-pressed': 'false' });
@@ -185,12 +190,33 @@
         findWrap.appendChild(findCount);
         findWrap.appendChild(findResults);
 
+        // 100% is the whole picture in the frame, never larger than the file itself.
         function applyTransform() {
-            imgWrap.style.transform = 'scale(' + zoom + ') rotate(' + rotation + 'deg)';
+            var nw = img.naturalWidth || 600, nh = img.naturalHeight || 400;
+            var side = rotation % 180 !== 0, pad = 18, full = document.fullscreenElement === stage;
+            var availW = Math.max(60, stage.clientWidth - pad);
+            var availH = Math.max(160, (full ? stage.clientHeight : window.innerHeight * 0.8) - pad);
+            var s = Math.min(availW / (side ? nh : nw), availH / (side ? nw : nh), 1) * zoom;
+            var w = Math.max(1, Math.round(nw * s)), h = Math.max(1, Math.round(nh * s));
+            var boxW = side ? h : w, boxH = side ? w : h;
+            // Keep what is in the middle of the frame there.
+            var cx = (stage.scrollLeft + stage.clientWidth / 2) / Math.max(1, stage.scrollWidth);
+            var cy = (stage.scrollTop + stage.clientHeight / 2) / Math.max(1, stage.scrollHeight);
+            imgWrap.style.width = boxW + 'px'; imgWrap.style.height = boxH + 'px';
+            turnBox.style.width = w + 'px'; turnBox.style.height = h + 'px';
+            turnBox.style.left = ((boxW - w) / 2) + 'px'; turnBox.style.top = ((boxH - h) / 2) + 'px';
+            turnBox.style.transform = rotation ? 'rotate(' + rotation + 'deg)' : '';
+            stage.scrollLeft = cx * stage.scrollWidth - stage.clientWidth / 2;
+            stage.scrollTop = cy * stage.scrollHeight - stage.clientHeight / 2;
+        }
+        function rotate() {
+            rotation = (rotation + 90) % 360;
+            applyTransform();
+            R.setStatus(container, rotation ? 'Picture turned ' + rotation + ' degrees.' : 'Picture upright.');
         }
 
         zoomInBtn.addEventListener('click', function () {
-            zoom = Math.min(3.0, Math.round((zoom + 0.25) * 100) / 100);
+            zoom = Math.min(6.0, Math.round((zoom + 0.25) * 100) / 100);
             zoomResetBtn.textContent = Math.round(zoom * 100) + '%';
             applyTransform();
         });
@@ -207,10 +233,30 @@
             applyTransform();
         });
 
-        rotateBtn.addEventListener('click', function () {
-            rotation = (rotation + 90) % 360;
-            applyTransform();
+        rotateBtn.addEventListener('click', rotate);
+
+        var refit = null;
+        window.addEventListener('resize', function () { window.clearTimeout(refit); refit = window.setTimeout(applyTransform, 120); });
+        document.addEventListener('fullscreenchange', function () { window.setTimeout(applyTransform, 60); });
+
+        // The same keys as the document reader, except in the fields.
+        container.addEventListener('keydown', function (e) {
+            if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { return; }
+            var k = e.key;
+            if (k === 'r' || k === 'R') { rotate(); }
+            else if (k === '+' || k === '=') { zoomInBtn.click(); }
+            else if (k === '-') { zoomOutBtn.click(); }
+            else if (totalPages > 1 && zoom <= 1 && k === 'ArrowRight') { displayPage(currentPage + 1); }
+            else if (totalPages > 1 && zoom <= 1 && k === 'ArrowLeft') { displayPage(currentPage - 1); }
+            else { return; }
+            e.preventDefault();
         });
+
+        // One picture has no pages to turn.
+        function showPaging() {
+            [prevBtn, pageWrap, nextBtn].forEach(function (n) { n.style.display = totalPages > 1 ? '' : 'none'; });
+        }
+        showPaging();
 
         function renderBoxes(boxes) {
             while (boxOverlay.firstChild) { boxOverlay.removeChild(boxOverlay.firstChild); }
@@ -315,6 +361,7 @@
                 transcriptPane.hidden = true;
                 transcriptToggleBtn.setAttribute('aria-pressed', 'false');
             }
+            applyTransform();
         }
 
         transcriptToggleBtn.addEventListener('click', function () {
@@ -437,6 +484,7 @@
 
         img.addEventListener('load', function () {
             if (status) { status.textContent = ''; }
+            applyTransform();
             R.emit(container, 'ready', { total: totalPages });
         });
 
@@ -465,6 +513,7 @@
                         pagesData = data.pages;
                         totalPages = pagesData.length;
                         pageTotal.textContent = '/ ' + totalPages;
+                        showPaging();
 
                         var hasText = pagesData.some(function (p) { return p.text && p.text.trim(); });
                         var hasBoxes = pagesData.some(function (p) { return Array.isArray(p.boxes) && p.boxes.length > 0; });

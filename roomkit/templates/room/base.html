@@ -9,10 +9,20 @@
 {% include "room/partials/head.html" %}
 {% if chrome.site.icon %}
 <link rel="icon" href="{{ chrome.site.icon }}">
+{% endif %}
+{% if chrome.pwa is defined and chrome.pwa.apple_icon %}
+<link rel="apple-touch-icon" href="{{ chrome.pwa.apple_icon }}">
+{% elif chrome.site.icon %}
 <link rel="apple-touch-icon" href="{{ chrome.site.icon }}">
 {% endif %}
 {% if chrome.site.theme_color %}
 <meta name="theme-color" content="{{ chrome.site.theme_color }}">
+{% endif %}
+{% if chrome.pwa is defined and chrome.pwa.manifest %}
+<link rel="manifest" href="{{ at }}manifest.webmanifest">
+{% endif %}
+{% if chrome.pwa is defined and chrome.pwa.sw %}
+<meta name="room-sw" content="{{ at }}sw.js">
 {% endif %}
 <link rel="stylesheet" href="{{ at }}assets/room.css">
 </head>

@@ -32,16 +32,16 @@ def test_slug_of_takes_a_slug_or_any_record_url():
 
 
 def test_a_good_set_parses_and_every_problem_in_a_bad_one_is_listed():
-    ok = {"name": "n", "queries": [{"id": "a", "query": "q", "type": "natural", "expected": ["s"]}]}
+    ok = {"name": "n", "queries": [{"id": "a", "query": "q", "type": "natural", "expected": ["s"], "excluded": ["x"]}]}
     assert E.parse_set(ok) is ok
     bad = {"name": "n", "extra": 1, "queries": [
-        {"id": "a", "query": "q", "type": "t", "expected": ["s/x"]},
-        {"id": "a", "query": " ", "type": "", "expected": "s", "oops": 1}]}
+        {"id": "a", "query": "q", "type": "t", "expected": ["s/x"], "excluded": "not-a-list"},
+        {"id": "a", "query": " ", "type": "", "expected": "s", "excluded": ["bad/slug"], "oops": 1}]}
     with pytest.raises(E.EvalError) as ei:
         E.parse_set(bad)
     msg = "; ".join(ei.value.problems)
-    for want in ("unknown key 'extra'", "expected is not a list of slugs", "duplicate id 'a'",
-                 "query is not text", "type is not text", "unknown key 'oops'"):
+    for want in ("unknown key 'extra'", "expected is not a list of slugs", "excluded is not a list of slugs",
+                 "duplicate id 'a'", "query is not text", "type is not text", "unknown key 'oops'"):
         assert want in msg
 
 
@@ -79,6 +79,31 @@ def test_metrics_known_answers():
     five = next(x for x in r["rows"] if x["id"] == "q5")
     assert five["not_indexed"] == ["ghost"] and not five["scored"]
     assert r["by_type"]["out_of_scope"]["scored"] == 0 and r["by_type"]["out_of_scope"]["mrr"] is None
+
+
+def test_excluded_metrics_known_answers():
+    qs = {
+        "name": "excl",
+        "queries": [
+            {"id": "e1", "query": "q1", "type": "precision", "expected": ["a"], "excluded": ["bad1"]},
+            {"id": "e2", "query": "q2", "type": "precision", "expected": ["b"], "excluded": ["bad2"]},
+            {"id": "e3", "query": "q3", "type": "precision", "expected": ["c"], "excluded": ["bad3"]},
+        ],
+    }
+    hits = {
+        "q1": ["a", "bad1"],                              # excluded at rank 2 (counts in top 10)
+        "q2": ["b"] + [f"p{i}" for i in range(10)] + ["bad2"],  # excluded at rank 12 (outside top 10)
+        "q3": ["c"],                                      # excluded absent
+    }
+    in_room = {"a", "b", "c", "bad1", "bad2", "bad3"}
+    r = E.score(qs, hits, in_room)
+    rows = {row["id"]: row for row in r["rows"]}
+    assert rows["e1"]["excluded_rank"] == 2 and rows["e1"]["excluded_hits"] == ["bad1"]
+    assert rows["e2"]["excluded_rank"] == 12 and rows["e2"]["excluded_hits"] == []
+    assert rows["e3"]["excluded_rank"] is None and rows["e3"]["excluded_hits"] == []
+    assert r["overall"]["excluded@10"] == round(1 / 3, 4)
+    md = E.markdown({"room": "R", "mode": "index", "depth": 50, "index_input": "h", "sets": [r]})
+    assert "excluded@10" in md and "Excluded in top 10:" in md and "bad1" in md
 
 
 def test_the_markdown_lists_misses_and_skips():
@@ -160,3 +185,49 @@ def test_the_cli_writes_json_and_markdown(room, qfile, tmp_path, capsys):
 def test_the_cli_exits_2_on_a_bad_room(tmp_path, qfile, capsys):
     assert E.main(["run", "--room", str(tmp_path), "--queries", str(qfile)]) == 2
     assert "not a built room" in capsys.readouterr().err
+
+
+@pytest.mark.browser
+def test_eval_excluded_against_a_real_generous_room(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+    try:
+        S.binary()
+    except S.SearchError as exc:
+        pytest.skip(str(exc))
+    import copy
+    m = _manifest()
+    base_doc = copy.deepcopy(m["documents"][0])
+    m["documents"] = [
+        dict(copy.deepcopy(base_doc), slug="tight-card", title="Camera Contract",
+             summary="Camera contract record.", pages=[{"n": 1, "text": "Intro.", "provenance": "ocr"}]),
+        dict(copy.deepcopy(base_doc), slug="tight-passage", title="Routine Memo",
+             citation="Routine Memo (2026).", summary="Ordinary notes.",
+             pages=[{"n": i, "text": f"Page {i} camera and contract together." if i == 8 else f"Page {i} filler.",
+                     "provenance": "ocr"} for i in range(1, 41)]),
+        dict(copy.deepcopy(base_doc), slug="loose-far", title="Long Scan",
+             citation="Long Scan (2026).", summary="Unrelated title.",
+             pages=[{"n": i,
+                     "text": (f"Page {i} camera only." if i == 3 else
+                              f"Page {i} contract only." if i == 38 else
+                              f"Page {i} padding text."),
+                     "provenance": "ocr"} for i in range(1, 41)]),
+    ]
+    pack = _pack()
+    pack["search_generous"] = {"min_strict": 2}
+    room_dir = tmp_path / "room"
+    B.write(B.render(parse(m), engine=G.ENGINE, pack=pack, mount="/reading-room/"), room_dir)
+    qs = tmp_path / "q.yaml"
+    qs.write_text(yaml.safe_dump({
+        "name": "precision",
+        "queries": [{
+            "id": "p1",
+            "query": "camera contract",
+            "type": "precision",
+            "expected": ["tight-card", "tight-passage"],
+            "excluded": ["loose-far"],
+        }],
+    }), encoding="utf-8")
+    rep = E.run(room_dir, [qs], depth=50)
+    row = rep["sets"][0]["rows"][0]
+    assert {k for k, v in row["ranks"].items() if v and v <= 2} == {"tight-card", "tight-passage"}
+    assert row["excluded_rank"] == 3

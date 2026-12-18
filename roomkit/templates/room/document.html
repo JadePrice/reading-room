@@ -18,25 +18,64 @@
 {% endif %}
 {% endif %}
 </header>
+<nav class="room__jump" aria-label="On this page"><ul>
+<li><a href="#room-reader">{{ doc.reader_label }}</a></li>
+{% if doc.attachments %}<li><a href="#room-attachments">Attachments</a></li>
+{% endif %}<li><a href="#room-details">Details</a></li>
+<li><a href="#room-cite">Cite</a></li>
+</ul></nav>
 {% if doc.notice %}
-<aside class="room__notice" aria-labelledby="room-notice-h">
+<aside class="room__notice{% if doc.notice.lead and doc.notice.paras|length > 2 %} room__notice--fold{% endif %}" aria-labelledby="room-notice-h">
 <h2 id="room-notice-h">{{ doc.notice.heading }}</h2>
-<p>{{ doc.notice.body }}</p>
-{% if doc.notice.report %}
+{% if doc.notice.lead %}<p class="room__notice-lead">{{ doc.notice.lead }}</p>
+{% endif %}{% for para in doc.notice.paras[:2] %}<p>{{ para }}</p>
+{% endfor %}{% if doc.notice.paras|length > 2 %}<details class="room__notice-more"><summary>Read the full note</summary>
+{% for para in doc.notice.paras[2:] %}<p>{{ para }}</p>
+{% endfor %}</details>
+{% endif %}{% if doc.notice.report %}
 <p class="room__notice-report">{{ doc.notice.report }}</p>
 {% endif %}
 </aside>
 {% endif %}
-<nav class="room__jump" aria-label="On this page"><ul>
-<li><a href="#room-reader">{{ doc.reader_label }}</a></li>
-<li><a href="#room-details">Details</a></li>
-<li><a href="#room-cite">Cite</a></li>
-</ul></nav>
 <div class="room__body">
 <section class="room__reader" id="room-reader" aria-labelledby="room-reader-h">
 <h2 id="room-reader-h" class="room__reader-h">{{ doc.reader_label }}</h2>
 {% with r = doc.reader %}{% include "room/partials/reader.html" %}{% endwith %}
 </section>
+{% if doc.attachments %}
+{% macro pages(it) %}{% if it.pages %}{{ "Page" if it.pages|length == 1 else "Pages" }} {% for pg in it.pages %}<a href="{{ pg.url }}">{{ pg.n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}No page{% endif %}{% endmacro %}
+<section class="room__panel room__attachments" id="room-attachments" aria-labelledby="room-attachments-h" data-room-attachments>
+<h2 id="room-attachments-h">Attachments{% if doc.attachments.published %} ({{ doc.attachments.published|length }}){% endif %}</h2>
+<p class="room__here" data-room-here hidden></p>
+<p class="room__note">This record carried {{ doc.attachments.count }} attached file{{ "" if doc.attachments.count == 1 else "s" }}, counting repeats. Each is listed once, with the pages it came on.</p>
+{% if doc.attachments.published %}
+{% if doc.attachments.fold %}
+<div class="room__attach-filter" data-room-attach-filter hidden>
+<label>Find an attachment <input type="search" data-room-attach-q></label>
+<label>File type <select data-room-attach-type><option value="">All</option>{% for t in doc.attachments.types %}<option>{{ t }}</option>{% endfor %}</select></label>
+<span role="status" data-room-attach-count></span>
+</div>
+{% endif %}
+<ul class="room__attach-list{% if doc.attachments.fold %} room__attach-list--long{% endif %}"{% if doc.attachments.fold %} tabindex="0" aria-label="Attachments published as records"{% endif %}>
+{% for it in doc.attachments.published %}
+<li data-type="{{ it.type }}" data-pages="{% for pg in it.pages %}{{ pg.n }} {% endfor %}"><a class="room__attach-title" href="{{ it.url }}">{{ it.title }}</a>
+<span class="room__note">{{ it.type }}, {{ it.name }}{% if it.more_names %} and {{ it.more_names }} other name{{ "" if it.more_names == 1 else "s" }}{% endif %}</span>
+<span class="room__attach-pages">{{ pages(it) }}</span></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if doc.attachments.others %}
+<details class="room__fold"{% if not doc.attachments.others_fold %} open{% endif %}><summary>Not published ({{ doc.attachments.others_count }})</summary>
+<ul class="room__attach-list">
+{% for it in doc.attachments.others %}
+<li>{{ it.name }} <span class="room__note">{{ it.reason }}</span>
+<span class="room__attach-pages">{{ pages(it) }}</span></li>
+{% endfor %}
+</ul>
+</details>
+{% endif %}
+</section>
+{% endif %}
 <div class="room__rail">
 <section class="room__panel" id="room-details" aria-labelledby="room-details-h">
 <h2 id="room-details-h">Details</h2>
@@ -67,7 +106,18 @@
 {% if doc.archive_url %}
 <p class="room__archive"><a href="{{ doc.archive_url }}">Permanent copy at the Internet Archive</a></p>
 {% endif %}
+{% if doc.views_url %}
+<p class="room__visitors" data-room-visitors="{{ doc.views_url }}" data-slug="{{ doc.slug }}" hidden>Viewed by <span data-room-visitors-n></span> <span class="room__note">Each person counts once a day. No cookies, and no addresses kept.</span></p>
+{% endif %}
 </section>
+{% if doc.attached_to %}
+<section class="room__panel" id="room-attached-to" aria-labelledby="room-attached-to-h">
+<h2 id="room-attached-to-h">Attached to</h2>
+<p class="room__attached-to"><a href="{{ doc.attached_to.url }}">{{ doc.attached_to.title }}</a>{% if doc.attached_to.pages %},
+{{ doc.attached_to.label }} {% endif %}{% for pg in doc.attached_to.pages %}<a href="{{ pg.url }}">{{ pg.n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+<p class="room__note">This file was attached to that record. It is published here as its own record.</p>
+</section>
+{% endif %}
 <section class="room__panel" id="room-cite" aria-labelledby="room-cite-h">
 <h2 id="room-cite-h">Cite this document</h2>
 {% if doc.citations %}
@@ -142,6 +192,15 @@
 <span class="room__ia-badge room__ia-badge--pending" aria-label="Internet Archive backup pending"><span class="room__sr">Internet Archive upload status: </span>backup pending</span>
 {%- endif %}
 </p>
+{% if doc.share %}
+<details class="room__dshare" data-rr-share-home><summary class="room__btn room__btn--ghost">Share</summary>
+<div class="room__cshare room__share-options" role="group" aria-label="Share this record" data-rr-share-options>
+<button type="button" class="room__btn room__share-btn" data-room-share data-share-mode="copy" data-share-url="{{ doc.share.url }}" data-share-copied="Link copied" hidden>Copy link</button>
+<button type="button" class="room__btn room__share-btn" data-room-share data-share-mode="native" data-share-url="{{ doc.share.url }}" data-share-title="{{ doc.share.title }}" data-share-copied="Shared" hidden>Share</button>
+{% for l in doc.share.links %}<a class="room__btn room__share-btn" href="{{ l.url }}"{% if l.external %} target="_blank" rel="noopener noreferrer"{% endif %}>{{ l.label }}{% if l.external %}<span class="room__sr"> (opens in a new tab)</span>{% endif %}</a>
+{% endfor %}<span class="room__share-status" role="status" aria-live="polite" data-room-share-status></span>
+</div></details>
+{% endif %}
 </div>
 <style>
 .room__header-meta{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;padding:0.5rem 0.75rem;border:1px solid var(--room-rule);border-radius:var(--room-radius,3px);margin-block:0.75rem}

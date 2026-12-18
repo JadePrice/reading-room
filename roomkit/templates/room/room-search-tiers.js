@@ -129,6 +129,8 @@
     var s0 = await o.strict();
     add(s0);
     info.strict = s0.length;
+    info.loose = s0.filter(function (e) { return !!e.loose; }).length;
+    info.tight = s0.length - info.loose;
     if (out.length >= o.minStrict || maxTier < 1 || !words.length) { return done(); }
 
     var content = stripFiller(words);
@@ -194,7 +196,15 @@
   // The notice above the results, as parts: a string is text, {q, text} a link that runs
   // search q. Plain words; the corrected query is offered, never applied silently.
   function message(info, text) {
-    if (!info || !info.tier) { return []; }
+    if (!info) { return []; }
+    if (!info.tier) {
+      if (!info.loose) { return []; }
+      var l = info.loose;
+      return [
+        l + (info.tight ? " more" : "") + " record" + (l === 1 ? " mentions" : "s mention") +
+        " these words, far apart in the text."
+      ];
+    }
     var s = info.strict;
     var parts = [s === 0 ? "No exact matches." : "Only " + s + " exact match" + (s === 1 ? "" : "es") + ", listed first."];
     var shown = info.shown.join(" ");

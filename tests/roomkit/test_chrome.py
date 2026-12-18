@@ -335,6 +335,52 @@ def test_in_a_browser_the_header_is_the_menu_or_one_row_and_stays_compact(browse
         assert g["headRight"] <= g["mainRight"] + 1, (site, width, "header reaches past the page column", g)
 
 
+@pytest.mark.parametrize("site", PACKS)
+def test_in_a_browser_200_percent_text_size_has_no_overflow(browser_rooms, site):
+    b, urls = browser_rooms
+    page = b.new_page(viewport={"width": 390, "height": 844})
+    page.goto(urls[site])
+    page.evaluate("() => { document.documentElement.style.fontSize = '200%'; }")
+    overflow = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+    page.close()
+    assert overflow <= 0, (site, "200% text size overflows at 390x844", overflow)
+
+
+@pytest.mark.parametrize("site", PACKS)
+def test_in_a_browser_a_wide_font_does_not_push_the_search_box_off_a_phone(browser_rooms, site):
+    """2026-12-13: an input's own width grew its field past the screen at 200% text. It showed
+    only with wide fonts (CI's Linux), so the inputs are made wide here on every machine."""
+    b, urls = browser_rooms
+    page = b.new_page(viewport={"width": 390, "height": 844})
+    page.goto(urls[site])
+    page.evaluate("""() => { document.documentElement.style.fontSize = '200%';
+        document.querySelectorAll('input').forEach(i => i.style.setProperty('font-size', '60px', 'important')); }""")
+    overflow = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+    page.close()
+    assert overflow <= 0, (site, overflow)
+
+
+@pytest.mark.parametrize("site", PACKS)
+def test_in_a_browser_large_text_keeps_the_buttons_and_collections_heading_on_a_320px_phone(browser_rooms, site):
+    """2026-12-13, on the live rooms: Clear stuck out past a 320px screen at 200% text, and so did
+    site A's "Collections" heading. The buttons are made wide here so the font installed does not matter."""
+    b, urls = browser_rooms
+    page = b.new_page(viewport={"width": 320, "height": 800})
+    page.goto(urls[site])
+    got = page.evaluate("""() => { document.documentElement.style.fontSize = '200%';
+        document.body.style.setProperty('transition', 'none');
+        const btns = [...document.querySelectorAll('.room__field--buttons button')];
+        btns.forEach(e => { e.style.fontSize = '40px'; e.style.transition = 'none'; });
+        const h = document.createElement('h2');
+        h.id = 'room-cgrid-h'; h.textContent = 'Collections'; h.style.transition = 'none';
+        document.querySelector('#room-content .room__shell').append(h);
+        return {buttons: btns.length, right: Math.max(...btns.map(e => e.getBoundingClientRect().right)),
+                width: window.innerWidth, scroll: document.documentElement.scrollWidth}; }""")
+    page.close()
+    assert got["buttons"] == 2
+    assert got["right"] <= got["width"] and got["scroll"] <= got["width"], (site, got)
+
+
 def test_the_inline_width_is_written_into_the_media_query_from_the_pack():
     for site in PACKS:
         pack = B.pack_for_site(site)
@@ -411,3 +457,35 @@ def test_a_folded_jump_count_follows_the_label_without_its_punctuation(site):
     for page in _pages(files).values():
         for el in page.select("nav, summary"):
             assert not re.search(r"[:;,.!?\u2026\u2013\u2014]\s*\(\d+\)", el.get_text()), (site, el.get_text()[:80])
+
+
+def test_record_tabs_never_break_inside_a_word_and_topline_wraps_on_phones():
+    """Largest text step on a phone: tabs wrap whole words, the theme pill drops below the crumbs."""
+    from pathlib import Path
+    css = (Path(__file__).resolve().parents[2] / "roomkit/templates/room/room.css").read_text()
+    rules = [l for l in css.splitlines() if ".room__shell--record .room__jump a{" in l]
+    assert rules, "record tab rule missing"
+    for token in ("overflow-wrap:normal", "word-break:normal", "hyphens:manual"):
+        assert token in rules[0]
+    assert any(".room__shell--record .room__jump ul{" in l and "flex-wrap:wrap" in l for l in css.splitlines())
+    assert not any(".room__shell--record .room__jump ul{" in l and "nowrap" in l for l in css.splitlines())
+    assert ".room__shell--record>.room__topline{flex-wrap:wrap;gap:" in css
+    assert ".room__topline .room__toggle{" in css
+
+
+def test_header_group_menus_share_exclusive_details_name_and_dismiss_handlers():
+    """Opening one header dropdown closes others, and Escape / outside clicks dismiss them."""
+    from pathlib import Path
+    m = G._base()
+    m["site"]["template"] = "example"
+    out = B.render(parse(m), engine=G.ENGINE, pack=B.pack_for_site("example"))["index.html"].decode()
+    soup = BeautifulSoup(out, "html.parser")
+    groups = soup.select(".room-chrome__group > details")
+    assert groups, "expected header group <details> elements"
+    assert all(g.get("name") == "room-chrome-nav" for g in groups)
+
+    js = (Path(__file__).resolve().parents[2] / "roomkit/templates/room/room.js").read_text(encoding="utf-8")
+    assert ".room-chrome__group > details" in js
+    assert 'addEventListener("toggle"' in js
+    assert 'e.key !== "Escape"' in js or 'e.key === "Escape"' in js
+    assert 'addEventListener("click"' in js

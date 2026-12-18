@@ -1,19 +1,28 @@
 {#- The content element of the entity index: the site's groups of entities, in its
     order, each entity linking to its page (pack features.entities). -#}
 {% from "room/partials/macros.html" import root %}
+{% from "room/partials/entity-icons.html" import entity_icon %}
 {{ root("entities", theme_key) }}
-<div class="room__shell">
+<div class="room__shell" data-room-entities-index>
 {% with e = entities %}{% include "room/partials/entity-head.html" %}{% endwith %}
+{% if entities.search or entities.filters or entities.sort %}
+<div class="room__panel room__econtrols" data-room-econtrols hidden>
+{% if entities.search %}<label class="room__efield" for="room-eq">{{ entities.search.label }}<input id="room-eq" data-room-eq type="search" placeholder="{{ entities.search.placeholder }}"></label>{% endif %}
+{% if entities.filters %}<div class="room__efilters" role="group" aria-label="{{ entities.filters.group_label }}">{% for option in entities.filters.options %}<button type="button" data-room-efilter="{{ option.value }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ option.label }}</button>{% endfor %}</div>{% endif %}
+{% if entities.sort %}<label class="room__efield" for="room-esort">{{ entities.sort.label }}<select id="room-esort" data-room-esort>{% for option in entities.sort.options %}<option value="{{ option.value }}">{{ option.label }}</option>{% endfor %}</select></label>{% endif %}
+<p class="room__estatus" role="status" aria-live="polite" data-room-estatus="{{ entities.search.status if entities.search and entities.search.status else '' }}"></p>
+</div>
+{% endif %}
 {% if not entities.groups %}
 <p class="room__section-empty">{{ entities.empty_text }}</p>
 {% endif %}
+{% if entities.groups and (entities.search or entities.filters or entities.sort) %}<p class="room__section-empty" data-room-eempty hidden>{{ entities.no_matches }}</p>{% endif %}
 {% for g in entities.groups %}
 <section class="room__panel room__egroup" data-room-entity-group="{{ g.type }}">
-<h2 id="{{ g.id }}">{{ g.heading }}{% if g.count %} <span class="room__section-n"><span class="room__sr">(</span>{{ g.count }}<span class="room__sr">)</span></span>{% endif %}</h2>
+<h2 id="{{ g.id }}">{% if g.icon %}<span class="room__egroup-icon" aria-hidden="true">{{ entity_icon(g.icon) }}</span> {% endif %}{{ g.heading }}{% if g.count %} <span class="room__section-n"><span class="room__sr">(</span>{{ g.count }}<span class="room__sr">)</span></span>{% endif %}</h2>
 <ul class="room__chips" aria-labelledby="{{ g.id }}">
 {% for it in g.entities %}
-<li><a class="room__item" href="{{ it.url }}" data-room-entity="{{ it.key }}"><span class="room__item-label">{{ it.label }}</span>
-{%- if it.count %}<span class="room__item-meta"><span class="room__sr"> (</span>{{ it.count }}<span class="room__sr">)</span></span>{% endif %}</a></li>
+<li data-room-entity-item data-room-tags="{{ it.tags }}" data-room-match="{{ it.match }}" data-room-count="{{ it.count_num }}"><a class="room__item" href="{{ it.url }}" data-room-entity="{{ it.key }}">{% if it.icon %}<span class="room__eicon" aria-hidden="true">{{ entity_icon(it.icon) }}</span>{% endif %}<span class="room__item-label">{{ it.label }}</span>{% if it.code %}<span class="room__ecode">{{ it.code }}</span>{% endif %}{% if it.count %}<span class="room__item-meta"><span class="room__sr"> (</span>{{ it.count }}<span class="room__sr">)</span>{% if it.weight %}<span class="room__eweight room__eweight--{{ it.weight }}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>{% endif %}</span>{% endif %}</a></li>
 {% endfor %}
 </ul></section>
 {% endfor %}

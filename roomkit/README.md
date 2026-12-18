@@ -28,6 +28,14 @@ Exit codes: 0 ok; 1 refused rows (build) or a difference (check, gate); 2 the ma
 
 `roomkit --help` lists every subcommand present. With the sites layer in place it also has `parity`, `pack theme` and `status --matrix`, which the public copy does not.
 
+## Chapters for a long record
+
+A site pack's `chapters` maps a record's slug to `{note, start, list: [{page, title}]}`, with pages in order. The reader lists them, marks them on its slider, and the page shows the note with a "Start at page N" link above the document. Titles are editorial text: check each start page against the PDF. `pack.py` refuses pages out of order; site A's R030680 record is the example.
+
+## Folding a long notice
+
+A pack's `notice_leads` maps a record's slug to the one line that stays in view (120 characters at most). With it, a notice of more than two paragraphs folds to its heading, that line and "Read the full note". Without it the notice is never folded, so no warning is hidden by default.
+
 ## A folder of PDFs, start to finish
 
 `exporters/folder.py` is the exporter that needs no particular website. Put the PDFs in a folder with a `documents.json` beside them (the shape is in the module's docstring: a `site` block, then one row per PDF with `file`, `title` and `sha256`, and optionally `date`, `group`, `source_url` and `summary`):
@@ -149,3 +157,24 @@ The notice is a line inside the count's live region ("No exact matches. Showing 
 ## Search eval
 
 `python -m roomkit.evals.search_eval run --room DIR --queries SET.yaml` scores a built room's own Pagefind against a query set (rank of each expected record, hit@k, recall@10, MRR) in headless Chromium. It reads the room and the set only; it never fetches and writes nothing unless given `--json`/`--md`. Set format, metrics and baseline: `wiki/reading-room-search-eval.md`.
+
+## Mobile feeds and anti-drift contract (`features.mobile-feed`)
+
+When a pack sets `features.mobile-feed: true` (off by default), `mobile_feed.py` runs after `_fingerprint()` and writes two non-core files under `mobile/`:
+
+- `mobile/manifest.v1.json` (served `Cache-Control: no-cache`, no wall-clock timestamp so `roomkit check` stays deterministic): points to the current catalog URL, SHA-256, `assets/search-vocab.<hash>.json`, `search.DEFAULT_WEIGHTS`, active `redirects`, and `excluded_slugs`.
+- `mobile/catalog.<12-hex>.json` (immutable hashed asset): normalized metadata, the citation plus `citations` (the whole-document MLA/Chicago/APA texts the site exported, `{}` when it exported none), facets, file metadata (or `null` for text-only records), `view_sha256` derivatives, `display.gate`, and fingerprinted `pages_url`/`thumb_url`, with text fields masked through `search.mask_sensitive()`.
+
+Anti-drift tooling (non-core):
+- `python -m roomkit.sites.mobile_tokens [--out-json ... --out-ts ... --check]` compiles pack + CSS tokens via `color.py` and checks light/dark WCAG AA contrast.
+- `python -m roomkit.sites.mobile_contract validate-matrix` checks `mobile-parity-matrix.yaml` coverage across `pack.FEATURE_ROWS`, enabled pack features, and `legiskit` jurisdictions; `write` / `check --app-dir DIR` maintains `CONTRACT_LOCK.json`.
+
+## Progressive Web App (`features.pwa`)
+
+When a pack sets `features.pwa: true` (off by default; no WordPress parity row), `pwa.py` emits:
+- `manifest.webmanifest` (`id`/`start_url`/`scope` set to `<room_path>`, fingerprinted 192/512 and separate `any`/`maskable` icons — missing icons are refused at validation time in `pack.py`);
+- `offline/index.html` and fingerprinted `assets/rr-sw-register.<hash>.js` (external script, `csp-strict` compatible);
+- `sw-revoked.json` and `sw.js` (both served `Cache-Control: no-cache`; network-first HTML, cache-first hashed `assets/` and `pages.<hash>.json`, never caches `/file/` downloads or `?q=`/`?s=` queries, bounds visited pages to 50 entries / 7 days, and purges `404`/`410` and `sw-revoked.json` slugs).
+
+Setting `features.pwa: "unregister"` emits a kill-switch worker that clears all caches and unregisters itself.
+

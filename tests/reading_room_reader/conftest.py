@@ -50,9 +50,9 @@ STATIC_PAGES = {
     "slug": "test-doc",
     "total": 3,
     "pages": [
-        {"n": 1, "provenance": "pdf", "text": "Page 1 of the camera contract.\nFlock Safety ALPR retention terms"},
+        {"n": 1, "provenance": "pdf", "source": "pdf-text", "text": "Page 1 of the camera contract.\nFlock Safety ALPR retention terms"},
         {"n": 2, "provenance": "pdf", "text": "Page 2: the vendor keeps scans for thirty days; Flock & ALPR renewal"},
-        {"n": 3, "provenance": "ocr", "text": "Page 3 renewal terms. Reflockulated is not a word."},
+        {"n": 3, "provenance": "ocr", "source": "apple-vision", "text": "Page 3 renewal terms. Reflockulated is not a word."},
     ],
 }
 
@@ -68,6 +68,61 @@ PASSAGE = {
         "minted": False,
     },
 }
+
+
+def _image_pdf(image: bytes, entries: bytes, w: int, h: int) -> bytes:
+    """A one-page PDF that is one full-page image, stored as `image` with no re-encoding."""
+    draw = b"q 612 0 0 792 0 0 cm /I Do Q"
+    objs = [
+        b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 5 0 R/Resources<</XObject<</I 4 0 R>>>>>>",
+        b"<</Type/XObject/Subtype/Image/Width %d/Height %d%s/Length %d>>stream\n%s\nendstream"
+        % (w, h, entries, len(image), image),
+        b"<</Length %d>>stream\n%s\nendstream" % (len(draw), draw),
+    ]
+    out, at = b"%PDF-1.7\n", []
+    for n, body in enumerate(objs, 1):
+        at.append(len(out))
+        out += b"%d 0 obj%s\nendobj\n" % (n, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % a for a in at)
+    return out + b"trailer<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objs) + 1, xref)
+
+
+def _scan_formats(files: Path) -> None:
+    """Old scans use JPEG 2000 and JBIG2, which pdf.js decodes with separate wasm files.
+    Each fixture is a page whose left half is black and right half white."""
+    import io
+    import struct
+
+    from PIL import Image, TiffImagePlugin
+    w, h = 400, 520
+    gray = Image.new("L", (w, h), 255)
+    gray.paste(0, (0, 0, w // 2, h))
+    jp2 = io.BytesIO()
+    gray.save(jp2, "JPEG2000")
+    (files / "jpx.pdf").write_bytes(_image_pdf(jp2.getvalue(), b"/Filter/JPXDecode", w, h))
+
+    # JBIG2: one generic region holding Group 4 (MMR) data, which Pillow can write as TIFF.
+    tif = io.BytesIO()
+    strip = TiffImagePlugin.ImageFileDirectory_v2()
+    strip[278] = h  # RowsPerStrip: the whole page in one strip
+    gray.convert("1").save(tif, "TIFF", compression="group4", tiffinfo=strip)
+    t = Image.open(io.BytesIO(tif.getvalue()))
+    off, size = t.tag_v2[273], t.tag_v2[279]
+    assert len(off) == 1
+    black_is_one = t.tag_v2[262] == 0
+    g4 = tif.getvalue()[off[0]:off[0] + size[0]]
+
+    def segment(n: int, kind: int, data: bytes) -> bytes:
+        return struct.pack(">IBBBI", n, kind, 0, 1, len(data)) + data
+
+    page = segment(0, 48, struct.pack(">IIIIBH", w, h, 0, 0, 0, 0))
+    region = segment(1, 38, struct.pack(">IIIIB", w, h, 0, 0, 0) + b"\x01" + g4)
+    # JBIG2 paints 1 as black; a TIFF that stores white as 1 comes out inverted.
+    decode = b"" if black_is_one else b"/Decode[1 0]"
+    (files / "jbig2.pdf").write_bytes(_image_pdf(
+        page + region, b"/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/JBIG2Decode" + decode, w, h))
 
 
 def _make_files(root: Path) -> None:
@@ -108,6 +163,12 @@ def _make_files(root: Path) -> None:
         wp.insert_text((72, 120), f"Page {n} of the wide scan", fontsize=24)
     wide.save(files / "wide.pdf")
 
+    _scan_formats(files)
+
+    from PIL import Image
+    Image.new("RGB", (1600, 1000), (90, 120, 150)).save(files / "photo.png")
+    Image.new("RGB", (1000, 1600), (90, 120, 150)).save(files / "tall.png")
+
     (files / "corrupt.pdf").write_bytes(b"this is not a pdf at all")
     (files / "notes.txt").write_text("Line one\n<b>shown as source, not bold</b>\n", encoding="utf-8")
     (files / "data.csv").write_text("Year,Agency,Amount\n2025,Police,1000\n2026,Sheriff,2500\n", encoding="utf-8")
@@ -125,6 +186,9 @@ def page_html(
     file_dir: str = "files",
     poster: str = "",
     pages_url: str = "",
+    chapters: str = "",
+    downloads: str = "",
+    head_extra: str = "",
 ) -> str:
     """One document page, shaped like the sites' templates."""
     cfg = {
@@ -139,10 +203,14 @@ def page_html(
         feat += f' data-poster="{poster}"'
     if pages_url:
         feat += f' data-pages-url="{pages_url}"'
+    if downloads:
+        feat += f" data-downloads='{downloads}'"
+    if chapters:
+        feat += f" data-chapters='{chapters}'"
     scripts = "\n".join(f'<script src="/engine/modules/{m}.js"></script>' for m in modules)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>{title}</title>{head}</head>
-<body><main>
+<body><main>{head_extra}
 <h1>{title}</h1>
 <p class="cite">Test Agency, {title} (2026).
   <button type="button" data-rr-cite-copy data-cite="Test Agency, {title} (2026)." hidden>Copy citation</button></p>

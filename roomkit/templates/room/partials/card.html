@@ -1,4 +1,5 @@
 {#- One record on the index, on one line. -#}
+{% from "room/partials/media-icons.html" import media_icon %}
 {% macro card(c, layout, gallery=false) -%}
 <li class="room__card" data-room-text="{{ c.text }}" data-room-group="{{ c.group }}"
 {%- for f in c.facets %} data-room-f-{{ f.name }}="{{ f.value }}"{% endfor %}
@@ -9,12 +10,17 @@
 {%- elif gallery and c.thumb_url -%}
 {#- layout.gallery: room.js adds the <img> the first time a visitor picks Gallery, so List loads none. -#}
 <a class="room__thumb room__thumb--gallery" href="{{ c.url }}" tabindex="-1" aria-hidden="true" data-room-thumb="{{ c.thumb_url }}"></a>
+{%- elif gallery and c.media -%}
+<a class="room__thumb room__thumb--gallery room__thumb--symbol" href="{{ c.url }}" tabindex="-1" aria-hidden="true">{{ media_icon(c.media, 56) }}</a>
 {%- endif -%}
 <div class="room__card-body">
 {%- if c.card_date and c.date -%}
 <p class="room__card-date"><time datetime="{{ c.date }}">{{ c.card_date }}</time></p>
 {%- elif layout == "cards" -%}
 <p class="room__card-date">Date pending</p>
+{%- endif -%}
+{%- if c.media_label -%}
+<p class="room__media">{{ media_icon(c.media) }}{{ c.media_label }}</p>
 {%- endif -%}
 <h3 class="room__card-title"><a href="{{ c.url }}">{{ c.title }}</a></h3>
 {%- if c.badge or c.meta -%}

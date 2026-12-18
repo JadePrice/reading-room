@@ -25,6 +25,10 @@
         "n": { "type": "integer", "minimum": 1 },
         "provenance": { "type": "string" },
         "text": { "type": "string" },
+        "source": {
+          "description": "How the text was made. Absent: not recorded, and the reader says so.",
+          "enum": ["pdf-text", "apple-vision", "tesseract", "doctr"]
+        },
         "image_url": { "type": "string", "minLength": 1 },
         "boxes": { "type": "array", "items": { "$ref": "#/$defs/box" } },
         "cite": {

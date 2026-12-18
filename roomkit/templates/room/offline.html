@@ -1,0 +1,11 @@
+{#- Served by the service worker when offline and a requested page is not cached. -#}
+{% from "room/partials/macros.html" import crumbs, root %}
+{{ root("doc", theme_key) }}
+<div class="room__shell">
+<div class="room__topline">{{ crumbs(offline.crumbs) }}</div>
+<header class="room__head"><p class="room__eyebrow">{{ offline.room_label }}</p>
+<h1 class="room__title">Offline</h1>
+<p class="room__lede">You're offline. Pages you've opened before are still here. Search needs a connection. <a href="{{ at }}">Back to the reading room</a>.</p>
+</header>
+</div>
+</main>

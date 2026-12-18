@@ -2,6 +2,7 @@
     grouped list, which is the way in without JavaScript. -#}
 {% from "room/partials/macros.html" import crumbs, toggle, root %}
 {% from "room/partials/card.html" import card %}
+{% from "room/partials/media-icons.html" import media_icon %}
 {{ root("index", theme_key) }}
 <div class="room__shell">
 <div class="room__topline">
@@ -20,6 +21,9 @@
 {% for ln in index.links %}
 <p class="room__head-link"><a href="{{ ln.url }}">{{ ln.label }}</a>{% if ln.text %}: {{ ln.text }}{% endif %}</p>
 {% endfor %}
+{% if index.bulk_download %}
+<p class="room__head-link room__bulk-download"><a class="room__btn room__btn--ghost" href="{{ index.bulk_download.url }}">{{ index.bulk_download.label }}</a>{% if index.bulk_download.count %} <span>{{ index.bulk_download.count }}</span>{% endif %}{% if index.bulk_download.note %}<br><span>{{ index.bulk_download.note }}</span>{% endif %}</p>
+{% endif %}
 </header>
 {% if index.collections_grid and index.lead != "recent" %}
 {% include "room/partials/collections-grid.html" %}
@@ -27,7 +31,7 @@
 {% if index.server_search %}{% with ss = index.server_search %}
 <noscript><form class="room__search room__search--server" role="search" action="{{ ss.action }}" method="get">
 <div class="room__field room__field--q"><label for="room-nojs-q">{{ ss.label }}</label>
-<input type="search" id="room-nojs-q" name="{{ ss.param }}" placeholder="{{ ss.placeholder }}"></div>
+<input type="search" id="room-nojs-q" name="{{ ss.param }}" placeholder="{{ ss.placeholder }}">{% if ss.get("nojs") %}<input type="hidden" name="{{ ss.nojs }}" value="1">{% endif %}</div>
 <div class="room__field room__field--buttons"><button type="submit" class="room__btn">{{ ss.button }}</button></div>
 </form></noscript>
 {% endwith %}{% endif %}
@@ -98,7 +102,7 @@
 <section class="room__newest" id="{{ l.id }}" aria-labelledby="{{ l.id }}-h"{% if not both %} data-room-lead{% else %} data-room-tab-panel{% endif %}>
 <h2 id="{{ l.id }}-h" class="room__section-h">{{ l.heading }}</h2>
 <ol class="room__newest-list">
-{%- for it in l["items"] %}<li{% if it.thumb_url %} class="room__newest--thumb"{% endif %}>{% if it.thumb_url %}<img class="room__newest-img" src="{{ it.thumb_url }}" alt="" width="116" height="150" loading="lazy" decoding="async">{% endif %}<a href="{{ it.url }}">{{ it.title }}</a> <span class="room__newest-meta">{{ it.verb }}<time datetime="{{ it.date }}">{{ it.card_date }}</time>{% if it.group %} &middot; {{ it.group }}{% endif %}</span></li>{% endfor %}</ol>
+{%- for it in l["items"] %}<li{% if it.thumb_url or it.media_label %} class="room__newest--thumb"{% endif %}>{% if it.thumb_url %}<img class="room__newest-img" src="{{ it.thumb_url }}" alt="" width="116" height="150" loading="lazy" decoding="async">{% elif it.media_label %}<span class="room__newest-img room__newest-symbol">{{ media_icon(it.media, 32) }}</span>{% endif %}<a href="{{ it.url }}">{{ it.title }}</a> <span class="room__newest-meta">{% if it.media_label %}{{ it.media_label }} &middot; {% endif %}{{ it.verb }}<time datetime="{{ it.date }}">{{ it.card_date }}</time>{% if it.group %} &middot; {{ it.group }}{% endif %}</span></li>{% endfor %}</ol>
 </section>
 {%- endmacro %}
 {% if index.newest and index.added %}

@@ -7,7 +7,8 @@ Across every shipped pack the pages differ only where a pack says they should:
   byte-identical, whatever the identity, tokens, dark tokens, extra_css or
   notes. So no template branches on which site it is rendering.
 - tokens and extra_css reach only the stylesheet, after the shared room.css
-  and the room's chrome.css.
+  and the room's chrome.css (and, with features.pwa on, the install manifest's
+  background_color; the service worker's cache name hashes the whole pack).
 """
 
 from __future__ import annotations
@@ -28,12 +29,13 @@ from roomkit.manifest import parse
 from tests.roomkit.shipped import PACKS
 
 FIXTURE = Path(__file__).resolve().parent / "golden" / "manifest.json"
-KNOBS = ("layout", "labels", "features", "chrome", "nginx", "host", "search_ranking", "search_generous",  # nginx: the server config it writes (.nginx.conf); host: the server config for its host (_headers.room); search_ranking: the finder's data-room-ranking; search_generous: the fallback tiers, their script, vocabulary and notice
+KNOBS = ("layout", "labels", "features", "pwa", "chrome", "nginx", "host", "search_ranking", "search_generous",  # nginx: the server config it writes (.nginx.conf); host: the server config for its host (_headers.room); search_ranking: the finder's data-room-ranking; search_generous: the fallback tiers, their script, vocabulary and notice
          "fonts", "theme", K.ROOT_KEY,  # a mapped theme (theme_map.py): its fonts, its element styles, and the pack directory its files are read from
          "a11y_toolbar")  # the site's accessibility toolbar: its markup, script and the plugin's files
 # The theme's identity fields: the header logo, the site icon, <html lang> and theme-color.
 THEME_IDENTITY = ("logo", "favicon", "lang", "theme_color")
 CSS_NAME = re.compile(rb"assets/room\.[0-9a-f]{12}\.css")
+MOBILE_CATALOG = re.compile(rb"mobile/catalog\.[0-9a-f]{12}\.json")
 
 
 def _manifest():
@@ -53,6 +55,22 @@ def _pages(pack: dict) -> dict[str, bytes]:
             # so the splice can take the name from there. That is who built the file,
             # not what it renders: normalize it before comparing two packs.
             b = re.sub(rb"\A# roomkit \S+ ", b"# roomkit SITE ", b, count=1)
+        if p == "sw.js":
+            # A PWA pack's service worker names its caches by a hash of the whole pack, so a
+            # changed note or token renames them: a cache key, not something the page shows.
+            b = re.sub(rb"roomkit-pwa-[0-9a-f]{12}", b"roomkit-pwa-", b)
+        if p == "manifest.webmanifest":
+            # The install manifest's background_color is the pack's page background token
+            # (the splash screen), the one place outside the stylesheet a token reaches.
+            b = re.sub(rb'"background_color": "#[0-9a-fA-F]+"', b'"background_color": ""', b)
+        if p.startswith("mobile/"):
+            # The mobile feed (features.mobile-feed) records the pack hash, so the catalog's
+            # bytes, its content-hashed name and the manifest's pointer to it follow the
+            # whole pack: a version stamp, not something the app shows.
+            b = re.sub(rb'"pack_hash":"[0-9a-f]{64}"', b'"pack_hash":""', b)
+            b = re.sub(rb'"catalog_sha256":"[0-9a-f]{64}"', b'"catalog_sha256":""', b)
+            b = MOBILE_CATALOG.sub(b"mobile/catalog.HASH.json", b)
+            p = MOBILE_CATALOG.sub(b"mobile/catalog.HASH.json", p.encode()).decode()
         out[p] = CSS_NAME.sub(b"assets/room.CSS.css", b)
     return out
 

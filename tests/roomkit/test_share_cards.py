@@ -150,3 +150,23 @@ def test_the_switch_off_draws_no_card():
 def test_no_block_no_card():
     # Cards are written into the site's head block; a build without one has nowhere to name them.
     assert not [p for p in _render(_raw(), cards=True) if p.startswith("assets/share/")]
+
+
+def test_the_cards_draw_the_card_logo_when_the_pack_names_one(tmp_path, monkeypatch):
+    # A wide header lockup shrinks to a sliver in the card's square logo box, so a pack may
+    # name identity.card_logo (a stacked lockup, say); without one, the header logo.
+    (tmp_path / "head.png").write_bytes(b"header-logo")
+    (tmp_path / "card.png").write_bytes(b"card-logo")
+    drawn = []
+    for fn in ("render_document_card", "render_collection_card"):
+        monkeypatch.setattr(SC, fn, lambda *a, **k: drawn.append(k.get("logo_bytes")) or b"png")
+    m = parse(_raw(_block()))
+    pack = copy.deepcopy(B.pack_for_site("example"))
+    pack["identity"]["logo"] = {"src": "head.png", "alt": "Example"}
+    pack["identity"]["card_logo"] = "card.png"
+    B._share_cards(m, pack, tmp_path)
+    assert drawn and set(drawn) == {b"card-logo"}
+    drawn.clear()
+    del pack["identity"]["card_logo"]
+    B._share_cards(m, pack, tmp_path)
+    assert drawn and set(drawn) == {b"header-logo"}

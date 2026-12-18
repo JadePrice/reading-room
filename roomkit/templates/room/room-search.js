@@ -218,10 +218,14 @@
     var next = hits.slice(drawn, drawn + PAGE);
     drawn += next.length;
     more.hidden = drawn >= hits.length;
-    var data = Promise.all(next.map(function (r) { return r.data(); }));
+    var data = Promise.all(next.map(function (r) { return r.data().then(function (d) { return { d: d, loose: !!r._loose }; }); }));
     drawing = drawing.then(function () { return data; }).then(function (ds) {
       if (my !== token) { return; }
-      ds.forEach(function (d) { list.appendChild(resultItem(d)); });
+      ds.forEach(function (x) {
+        var li = resultItem(x.d);
+        if (x.loose) { li.setAttribute("data-room-loose", ""); }
+        list.appendChild(li);
+      });
     });
     return drawing;
   }
@@ -249,10 +253,15 @@
     if (jump) { jump.hidden = true; }
     results.hidden = !found.length;
     if (empty) { empty.hidden = found.length > 0; }
-    count.textContent = found.length + " of " + total + " " + noun() + " match";
+    var shownCount = (info && !info.tier && info.loose && typeof info.tight === "number") ? info.tight : found.length;
+    count.textContent = shownCount + " of " + total + " " + noun() + " match";
     if (found.length) { showNotice(info, text); }
     if (window.roomPager) { window.roomPager.off(); }
-    return drawMore(my);
+    // The count shows at once; the first page can take seconds (a long record's text loads
+    // whole). Busy until it is drawn, so the list says "Loading" instead of standing empty.
+    results.setAttribute("aria-busy", "true");
+    var done = function () { if (my === token) { results.removeAttribute("aria-busy"); } };
+    return drawMore(my).then(done, function (e) { done(); throw e; });
   }
 
   // A sort other than default orders text hits as it orders cards (room.js compare), by
@@ -307,6 +316,46 @@
     }
     return vocabLoading;
   }
+  // Split multi-word strict hits into tight (every word or whole phrase in card text, or
+  // every word within one Pagefind sub_result passage) and loose (words only met far apart).
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function wordPatterns(ws) {
+    return ws.map(function (w) { return new RegExp("(^|[^\\p{L}\\p{N}])" + escapeRe(w), "iu"); });
+  }
+  function hasAllWords(hay, patterns) {
+    return patterns.every(function (re) { return re.test(hay); });
+  }
+  function stripHtml(html) {
+    return decode(String(html || "").replace(/<[^>]+>/g, " ")).toLowerCase();
+  }
+  function wrapHit(r, d, isLoose) {
+    return { id: r.id, slug: r.slug, score: r.score, _loose: isLoose, data: function () { return Promise.resolve(d); } };
+  }
+  function splitStrict(found, text, urls) {
+    var ws = tierWords(text);
+    if (ws.length <= 1 || !found.length) {
+      return Promise.resolve({ hits: found, tight: found.length, loose: 0 });
+    }
+    var lc = text.toLowerCase().trim(), patterns = wordPatterns(ws);
+    return Promise.all(found.map(function (r) {
+      var slug = r.slug || slugOf(urls[r.id]) || r.id;
+      var card = bySlug[slug];
+      var cardText = card ? (card.getAttribute("data-room-text") || "").toLowerCase() : "";
+      if (cardText && (cardText.indexOf(lc) !== -1 || hasAllWords(cardText, patterns))) {
+        return Promise.resolve({ r: r, loose: false });
+      }
+      return r.data().then(function (d) {
+        var subs = d && d.sub_results ? d.sub_results : [];
+        var isTight = subs.some(function (s) { return hasAllWords(stripHtml(s.excerpt), patterns); }) ||
+          (!subs.length && hasAllWords(stripHtml(d && d.excerpt), patterns));
+        return { r: wrapHit(r, d, !isTight), loose: !isTight };
+      });
+    })).then(function (checked) {
+      var tight = checked.filter(function (x) { return !x.loose; }).map(function (x) { return x.r; });
+      var loose = checked.filter(function (x) { return x.loose; }).map(function (x) { return x.r; });
+      return { hits: tight.concat(loose), tight: tight.length, loose: loose.length };
+    });
+  }
   // The tiers (room-search-tiers.js) over this room's index. Resolves { found, info }:
   // the hits as the page lists them, and what happened, for the notice. `phrase` false
   // leaves out the whole-query card hits, as the eval's index mode does.
@@ -314,12 +363,16 @@
     return resultUrls().then(function (urls) {
       var strictQ = pagefindQuery(text);
       var key = function (r) { return r.slug || slugOf(urls[r.id]) || r.id; };
-      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, r: r }; }); };
+      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, loose: !!r._loose, r: r }; }); };
       var search = function (qs) { return pf.search(qs, { filters: filters }).then(function (res) { return entries((res && res.results) || []); }); };
       return TIERS.run({
         words: tierWords(text), minStrict: GEN, maxTier: opts.maxTier,
         hasFilters: Object.keys(filters).length > 0,
-        strict: function () { return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(entries); },
+        strict: function () {
+          return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(function (found) {
+            return splitStrict(found, text, urls);
+          }).then(function (sp) { return entries(sp.hits); });
+        },
         search: search,
         exists: function (w) { return pf.search(w).then(function (res) { return !!(res && res.results && res.results.length); }); },
         vocab: vocab,
@@ -333,7 +386,9 @@
       var words = pagefindQuery(text);
       if (!pf || !words) { return []; }
       var job = TIERS ? tiered(pf, text, {}, function () { return true; }, { phrase: true })
-                      : textHits(pf, text, words, {}, function () { return true; }).then(function (found) { return { found: found }; });
+                      : Promise.all([textHits(pf, text, words, {}, function () { return true; }), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits }; });
       return job.then(function (r) { return Promise.all(r.found.map(function (x) { return x.data(); })); })
         .then(function (ds) { return ds.map(function (d) { return d.url; }); });
     });
@@ -348,10 +403,14 @@
       if (!pf || !words) { return { slugs: [], tier: 0, strict: 0 }; }
       var all = function () { return true; };
       var job = TIERS ? tiered(pf, text, {}, all, { phrase: !!opts.phrase, maxTier: opts.maxTier })
-                      : textHits(pf, text, words, {}, all, !opts.phrase).then(function (found) { return { found: found, info: { tier: 0, strict: found.length } }; });
+                      : Promise.all([textHits(pf, text, words, {}, all, !opts.phrase), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits, info: { tier: 0, strict: sp.hits.length, tight: sp.tight, loose: sp.loose } }; });
       return Promise.all([job, resultUrls()]).then(function (x) {
-        return { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
-                 tier: x[0].info.tier, strict: x[0].info.strict };
+        var res = { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
+                    tier: x[0].info.tier, strict: x[0].info.strict };
+        if (opts.detail) { res.tight = x[0].info.tight; res.loose = x[0].info.loose; }
+        return res;
       });
     });
   };
@@ -369,7 +428,9 @@
       if (!words) { showCards([text.toLowerCase()]); return; }
       var filters = pagefindFilters();
       var job = TIERS ? tiered(pf, text, filters, R.passes, { phrase: true })
-                      : textHits(pf, text, words, filters, R.passes).then(function (found) { return { found: found }; });
+                      : Promise.all([textHits(pf, text, words, filters, R.passes), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits, info: { tier: 0, strict: sp.hits.length, tight: sp.tight, loose: sp.loose } }; });
       return job.then(function (r) {
         return sorted(r.found).then(function (found) {
           if (my === token) { return showResults(found, my, r.info, text); }

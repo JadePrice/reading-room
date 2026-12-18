@@ -8,3 +8,4 @@
 #room-content .room__groups--cards .room__cards--cards,#room-content .room__cards--flat.room__cards--cards{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
 #room-content .room__cards--cards .room__thumb--gallery{padding:8px}
 @media (min-width:700px){#room-content .room__groups--cards .room__cards--cards,#room-content .room__cards--flat.room__cards--cards{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}}
+#room-content .room__cards--cards .room__thumb--symbol{align-items:center;min-height:166px;color:var(--room-ink-soft)}

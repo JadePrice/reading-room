@@ -46,6 +46,10 @@
             "src": {
               "$ref": "#/$defs/pack_file"
             },
+            "src_dark": {
+              "$ref": "#/$defs/pack_file",
+              "description": "The same logo drawn for the dark theme, at the same size; shown in place of src when the page is dark."
+            },
             "alt": {
               "type": "string"
             },
@@ -53,6 +57,10 @@
             "height": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "The height the site's header draws it at (CSS px)."}
           },
           "description": "The site's header logo, drawn in the home link in place of its text (the text becomes the image's alt)."
+        },
+        "card_logo": {
+          "description": "Optional image drawn in the square logo box of share cards (og:image), when the header logo is a wide lockup that would shrink to a sliver there. Raster (PNG/JPEG): the cards are drawn with Pillow. Absent: the header logo.",
+          "$ref": "#/$defs/pack_file"
         },
         "favicon": {
           "description": "The site icon: link rel=icon and apple-touch-icon on every page.",
@@ -446,6 +454,11 @@
           "minimum": 1,
           "description": "Records per page on the index and the facet pages (room-pager.js): numbered Previous / Next controls under the list, over whatever the filters and sort leave showing; the page is in the URL (?page=N). Without JavaScript every record shows. Absent: one page, and no byte changes."
         },
+        "views": {
+          "type": "string",
+          "pattern": "^/[^/].*",
+          "description": "The site's route that counts a record's visitors, as a root-relative path (POST {slug, count} answers {visitors}). The record page shows the number low in its details (room-views.js); the line stays hidden when the route fails. Absent: no counter, and no byte changes."
+        },
         "finder": {
           "enum": [
             "plain",
@@ -535,6 +548,93 @@
         "share-facebook": {
           "type": "boolean",
           "description": "Show a plain zero-tracker Share on Facebook anchor (sharer.php, rel=noopener noreferrer) alongside the Share collection button on collection pages."
+        },
+        "share-records": {
+          "type": "boolean",
+          "description": "Show a Share button (Web Share API, copy-link fallback) on record pages, plus Share on Facebook where share-facebook is on. The URL is the live record URL."
+        },
+        "scroll-phone": {
+          "type": "boolean",
+          "description": "PDF records open in the reader's scroll view on screens under 760px, until the visitor picks a view (engine 0.16.0, data-features scroll-phone). Off: one page at a time."
+        },
+        "mobile-feed": {
+          "type": "boolean",
+          "description": "Emit static mobile JSON feeds under mobile/ (manifest.v1.json and fingerprinted catalog.<hash>.json)."
+        },
+        "pwa": {
+          "enum": [true, false, "unregister"],
+          "description": "Emit Progressive Web App manifest, service worker, revocation list, and offline fallback page. Set to \"unregister\" to emit a kill-switch worker that clears caches and unregisters itself."
+        }
+      }
+    },
+    "pwa": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "short_name", "icons"],
+      "description": "Progressive Web App metadata and icons (required when features.pwa is true).",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/text"
+        },
+        "short_name": {
+          "$ref": "#/$defs/text"
+        },
+        "description": {
+          "$ref": "#/$defs/text"
+        },
+        "apple_touch_icon": {
+          "$ref": "#/$defs/pack_file",
+          "description": "An opaque square PNG (180x180) for iOS Add to Home Screen; iOS ignores the manifest icons and rounds this one itself. Without it, apple-touch-icon is the site icon."
+        },
+        "icons": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["src", "sizes"],
+            "properties": {
+              "src": {
+                "$ref": "#/$defs/pack_file"
+              },
+              "sizes": {
+                "type": "string",
+                "pattern": "^[0-9]+x[0-9]+( [0-9]+x[0-9]+)*$"
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "purpose": {
+                "enum": ["any", "maskable"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "notice_leads": {
+      "type": "object",
+      "description": "By record slug: the one line that stays in view when the record's long notice folds. A notice without a line here is never folded, so no warning is hidden by default.",
+      "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 120}
+    },
+    "chapters": {
+      "type": "object",
+      "description": "Chapters for long records, by slug: named starting pages the reader offers as a menu, and an optional start line above it.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["list"],
+        "properties": {
+          "note": {"type": "string", "minLength": 1, "description": "One line above the reader saying where to begin and why."},
+          "start": {"type": "integer", "minimum": 1, "description": "The page the note's link opens. Needs note; must be a chapter's page."},
+          "list": {
+            "type": "array", "minItems": 2, "maxItems": 200,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["page", "title"],
+              "properties": {"page": {"type": "integer", "minimum": 1}, "title": {"type": "string", "minLength": 1, "maxLength": 120}}
+            }
+          }
         }
       }
     },

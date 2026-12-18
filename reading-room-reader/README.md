@@ -10,12 +10,14 @@ src/modules/rr-reader-pdf.js     pdf viewer — single + two-page spread, page-a
 src/modules/rr-reader-image.js   image viewer — jpg/png/gif/webp/svg, alt from data-title, fullscreen button
 src/modules/rr-reader-table.js   table viewer — csv/tsv interactive grid with column sorting, filtering, pagination, and cell/row citation
 src/modules/rr-reader-text.js    text viewer — txt/md/json/xml/html shown verbatim (never rendered), 1 MB cap
+src/modules/rr-reader-audio.js   audio player — mp3/m4a/ogg/opus/wav/flac native <audio>, speed/skip controls, #t= deep links, and optional synced clickable transcript (2 MB cap)
 src/modules/rr-reader-archive.js archived web pages — data-archive="html" (sandboxed iframe mirror) or "wacz" (ReplayWeb.page replay from rrReaderConfig.replayBase); opt-in per site
 vendor/replaywebpage/            pinned ReplayWeb.page 2.5.3 (ui.js + sw.js, AGPL-3.0, unmodified; SOURCE.md, SHA256SUMS)
 src/modules/rr-cite.js           copy-citation control — self-wires [data-rr-cite-copy] buttons
-vendor/pdfjs/                    pinned pdf.js 3.11.174 (pdf.min.js + worker); sync.sh ships it
+vendor/pdfjs/                    pinned pdf.js 6.5.438 (pdf.min.js + worker + wasm decoders); sync.sh ships it
 sync.sh                          copy src/ + pdf.js into a plugin's assets/vendor/, write MANIFEST.sha256
 VERSION                          semver, bump on change (must match VERSION in rr-reader.js; tested)
+contract/gen_mobile_vectors.js   golden vectors (search, CSV, spread, cite wording) for the mobile app's native port -> contract/mobile-vectors.json
 contract/*.schema.json           doc-search and passage (site REST responses), pages (roomkit's pages.json); tests/reading_room_reader/test_contract.py
 ```
 
@@ -26,7 +28,7 @@ No build step: hand-written ES5, served raw (both sites run `js_min` off).
 ## How a site consumes it
 
 1. `./sync.sh /path/to/<plugin>/assets` → writes `assets/vendor/rr-reader/` (loader, every module, `VERSION`, `MANIFEST.sha256`) and `assets/vendor/pdfjs/`.
-2. Enqueue the loader, then the modules the site needs (each depends on the loader handle; the pdf module also on pdf.js); cache-bust with `?ver=filemtime`.
+2. Enqueue the loader, then the modules the site needs (each depends on the loader handle; the pdf module loads pdf.js itself); cache-bust with `?ver=filemtime`.
 3. Localize site-wide config onto the loader handle as `window.rrReaderConfig`:
    `{ pdfJsUrl, pdfWorkerUrl, docSearchUrl, passageUrl, slowLoadMs, messages:{loading,rendering,loadFailed,unsupported,slowLoad,textTooLarge,openFile} }`.
    `docSearchUrl` turns on in-document search; `passageUrl` turns on citations (Cite page, per-hit Cite, Copy quote). Leave either empty if the site has no such route.
@@ -70,7 +72,7 @@ A site without a search route, such as a static reading room built by `roomkit`,
 
 ## Large files
 
-pdf.js 3.x already loads PDFs by byte range when the server answers `Range` (both sites do). What it cannot skip: before page 1 it reads every page's entry in the file, and in an ordinary PDF those entries sit beside each page's content. On site-b.example's 36-page, 1.8 MB contract that is 26 of 28 64 KB chunks, so most of the file arrives before anything draws, whatever options the reader passes (measured 2026-10-07; turning off streaming and auto-fetch changed nothing, and was not kept).
+pdf.js 3.x already loads PDFs by byte range when the server answers `Range` (both sites do). What it cannot skip: before page 1 it reads every page's entry in the file, and in an ordinary PDF those entries sit beside each page's content. On site-b.example's 36-page, 1.8 MB contract that is 26 of 28 64 KB chunks, so most of the file arrives before anything draws, whatever options the reader passes (measured 2026-10-07). On that small file, turning off streaming and auto-fetch changed nothing. On a large one it matters: since 0.14.0 both are off, because the 41 MB, 1,769-page R030680 PDF otherwise kept downloading after page 1 was up (measured 2026-12-15; turning off auto-fetch alone did not stop it).
 
 So the engine offers a **poster**: `data-poster` names an image of page 1 that the site already renders (site-b.example uses WordPress's PDF preview, `…/thumb/?size=large`). It shows at once, with alt text naming the document, and gives way to the real page when that has drawn. Not used for a `#page-N` deep link. A poster that fails to load is dropped silently. Serve file URLs that name their bytes (`?v=<sha256 prefix>`) with a long private cache, so the reader's range requests are paid once per reader.
 
@@ -85,20 +87,32 @@ The reader is progressive enhancement over a page that already works. The rule: 
 
 ## Features and events
 
-`data-features` is a token list (`spread`, `search`, `lightbox`, `fullscreen`, `no-cite`, and `spread-pairing=book` to keep page 1 alone; records pair (1,2)(3,4) by default). Search needs `docSearchUrl` or the container's `data-pages-url`. Absent means `spread` + `search` on, `lightbox` + `fullscreen` off. Citations follow `passageUrl`, not the list (templates predating the token keep them); `no-cite` opts out.
+`data-features` is a token list (`spread`, `search`, `lightbox`, `fullscreen`, `no-cite`, the 0.14.0 opt-outs `no-scroll`, `no-scrubber`, `no-rotate` (0.16.0), `no-share`, `no-download`, `no-adjust`, `scroll-phone` (0.17.0) to open in the scroll view under 760px, and `spread-pairing=book` to keep page 1 alone; records pair (1,2)(3,4) by default). Search needs `docSearchUrl` or the container's `data-pages-url`. Absent means `spread` + `search` on, `lightbox` + `fullscreen` off. Citations follow `passageUrl`, not the list (templates predating the token keep them); `no-cite` opts out.
 
 The loader dispatches bubbling DOM events on the mount: `rr-reader:ready` (`{total}`) and `rr-reader:pagechange` (`{pages, total, slug}`). Site code can follow the reader without touching the engine; this is the hook for per-page panels (machine translation, read-aloud).
 
 ## pdf.js pin
 
-pdf.js is pinned at **3.11.174** in `vendor/pdfjs/`. The text layer uses `pdfjsLib.renderTextLayer`, which pdf.js 4 removed; under a different major the pages still render but the mount gets `data-text-layer="unavailable"` (selection and in-page highlight are gone, server search still works). Upgrading pdf.js is an engine change with its own test run, never a drop-in.
+pdf.js is pinned at **6.5.438** (upstream's `legacy` build) in `vendor/pdfjs/`. Upgrading it is an engine change with its own test run, never a drop-in.
 
-The vendored files are upstream's, byte for byte: `pdfjs-dist@3.11.174` `build/`, compared with the jsDelivr copy on 2026-10-21. `tests/reading_room_reader/test_engine_contract.py` fails if either changes without this table changing with it.
+- **It is an ES module.** The reader loads it from `rrReaderConfig.pdfJsUrl` and it sets `window.pdfjsLib`. Don't enqueue it as an ordinary script: that only logs a syntax error, and the reader then loads it anyway. The two files keep a `.js` name, because a server without a type for `.mjs` would have the browser refuse them.
+- **The decoders.** JPEG 2000 and JBIG2 scans and ICC color are decoded by the files in `wasm-<version>/`, which must sit beside `pdf.min.js` under their own names. They load only when a page needs one. A Content-Security-Policy needs `'wasm-unsafe-eval'` in `script-src`; without it pdf.js uses the slower `_nowasm_fallback.js` files for scans.
+- **Browsers.** Upstream's legacy build supports Chrome 125, Safari 18 and Firefox ESR or newer. Older browsers (no `URL.parse`), and any browser the new one fails to load in, get pdf.js 3.11.174 from `fallback-3.11.174/`, the last version with their support; if that fails too, the page's open, download and text links come back. The fallback has an unpatched hole (CVE-2024-4367), which `isEvalSupported: false` closes: never remove it.
+- **The text layer** uses `pdfjsLib.TextLayer`, or `renderTextLayer` in the fallback; under a pdf.js with neither the pages still render but the mount gets `data-text-layer="unavailable"` (selection and in-page highlight are gone, server search still works).
+
+The vendored files are upstream's, byte for byte, renamed from `.min.mjs`: `pdfjs-dist@6.5.438` `legacy/build/` and `wasm/`, from the npm package, whose sha512 matched the registry's on 2026-12-17. The PDF-scripting sandbox (`quickjs-eval`) is left out: the reader never runs scripts in a PDF. `tests/reading_room_reader/test_engine_contract.py` fails if a file changes without this table changing with it.
 
 | File | sha256 |
 |---|---|
-| `pdf.min.js` | `5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946` |
-| `pdf.worker.min.js` | `feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b` |
+| `fallback-3.11.174/pdf.min.js` | `5b5799e6f8c680663207ac5b42ee14eed2a406fa7af48f50c154f0c0b1566946` |
+| `fallback-3.11.174/pdf.worker.min.js` | `feabdf309770ed24bba31a5467836cdc8cf639c705af27d52b585b041bb8527b` |
+| `pdf.min.js` | `522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42` |
+| `pdf.worker.min.js` | `b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31` |
+| `wasm-6.5.438/jbig2.wasm` | `466f45c2a61a698152fb5400c27e56ff2ceb73dcb71fde3fc366a502308eaab0` |
+| `wasm-6.5.438/jbig2_nowasm_fallback.js` | `70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494` |
+| `wasm-6.5.438/openjpeg.wasm` | `7ea4b2b04613370ad4e9c1162da750cc88b4b176eac0d0c164b3caff23fc0a46` |
+| `wasm-6.5.438/openjpeg_nowasm_fallback.js` | `2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3` |
+| `wasm-6.5.438/qcms_bg.wasm` | `663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e` |
 
 ## Features
 
@@ -120,8 +134,9 @@ Verified WCAG 2.2 AA on both consumers (light site A + dark site B), desktop and
 
 1. Change `src/`, then bump `VERSION` and `var VERSION` in `src/rr-reader.js` together (`test_engine_contract.py` checks they match).
 2. Run `PYTHONPATH=. pytest tests/reading_room_reader tests/roomkit -q` from the repo root (browser tests need Playwright Chromium).
-3. Re-vendor into each site with `./sync.sh <plugin>/assets`, which writes `MANIFEST.sha256`; a drift check then reports the site copy against this engine. Deploying the plugin is the site's own release.
-4. Re-vendoring pdf.js: replace both files in `vendor/pdfjs/` with the upstream `pdfjs-dist` build, compare them with the published package, update the table under "pdf.js pin", and run the tests. A different major needs the text-layer work described there.
+3. Regenerate the mobile app's reader vectors: `node reading-room-reader/contract/gen_mobile_vectors.js` (`tests/reading_room_reader/test_mobile_vectors.py` fails until you do). If `contract/mobile-vectors.json` changed, the glass-government-mobile app now reports contract drift: run its `tools/refresh-contract.sh`, which copies the vectors into its fixtures, and fix its native port until its tests pass.
+4. Re-vendor into each site with `./sync.sh <plugin>/assets`, which writes `MANIFEST.sha256`; a drift check then reports the site copy against this engine. Deploying the plugin is the site's own release.
+5. Re-vendoring pdf.js: replace the files in `vendor/pdfjs/` with the upstream `pdfjs-dist` legacy build and name the `wasm-` folder for the new version, compare them with the published package, update the table under "pdf.js pin", and run the tests. A different major needs the text-layer work described there.
 
 The roomkit room ships `src/` and `vendor/pdfjs/` as they are in this repo, under fingerprinted names; a rebuild picks up a change with no sync step.
 
@@ -142,6 +157,29 @@ v0.7.0 (2026-10-15): static search hits carry the hit's span (site A `locate` se
 v0.8.0 (2026-10-21): the image module shows multi-page scans with page images and OCR boxes from pages.json (a transcript pane beside the image, box and token linked); `rr-reader-table.js` shows CSV/TSV as a sortable, filterable, paged grid with row and cell citations and a 5 MB cap; pdf.js opens with `isEvalSupported: false` (CVE-2024-4367); the image module's motion stops under `prefers-reduced-motion`; a table that fails to load removes its controls before the fallback links; the text module stops reading at its 1 MB cap as the file streams in (from the standalone repo), so a response with no content-length is capped too. Sites on 0.7.0 lose nothing by staying; re-sync to get the security fix.
 
 v0.11.0 (2026-11-10): on screens under 760px the toolbar sits on two rows at most (three at 320px before). Prev, the page field, Next and zoom stay on the first row; the find field folds behind a "Search" button (`aria-expanded`, reveals the same input and focuses it) and Cite page, Enlarge and Fullscreen fold behind a "More" button (`aria-expanded`, Escape closes it and returns focus to it). Every control keeps its 44px target and its accessible name, and the original Tab order. The desktop toolbar is unchanged and shows neither new button. The enlarged reader shows its controls directly. Also in 0.11.0: a page now fits the phone frame (scale floor 0.3). Also in 0.11.0: records open as page pairs on desktop, (1,2)(3,4), so a two- or three-page letter never opens on a half-empty spread (a lone last page sits on the left; a one-page record is centered). Book pairing (page 1 alone on the right, then (2,3)) stays as an option: add `spread-pairing=book` to `data-features`. The visitor's saved view choice (`rrReaderView`) still wins; phones are unchanged. Sites on 0.10.0 lose nothing by staying; re-sync to get the shorter phone toolbar.
+
+v0.18.0 (2026-12-17): **pdf.js 6.5.438**, from 3.11.174, whose one known hole (CVE-2024-4367) had no upstream fix and was closed by an option. What a visitor sees should not change. Browsers older than Safari 18 or Chrome 125 keep 3.11.174. A site that syncs this must ship the `wasm-` and `fallback-` folders and stop enqueueing `pdf.min.js`.
+
+v0.17.0 (2026-12-17): `scroll-phone` in `data-features` opens PDFs of two or more pages in the scroll view on screens under 760px, until the visitor picks a view; a saved choice still wins, and the Scroll button goes back to one page at a time. Off unless a site asks for it (site-a.example does, through its room pack). The scroll view draws three pages ahead of the screen and one behind, so a flick does not land on a blank page; the page being read is drawn first, a page still loading says so in its place, drawn pages are named ("Page 12") for screen readers, and the status line speaks when the scrolling rests, not for every page passed.
+
+v0.15.0 (2026-12-16): **Page text**, a button that puts the page's text beside the page (under 760px it takes the page's place; tap again to go back). Needs `data-pages-url`; starts closed, shows one page at a time (or the scroll view), marks search words, works in the enlarged reader; `no-text-view` opts out. Above the text it says how the text was made, from the page's `source` in pages.json: `pdf-text` (stored in the PDF), `apple-vision`, `tesseract` or `doctr`. A page without a `source` says "not recorded"; the reader never guesses.
+
+v0.15.1 (2026-12-16): on a phone the enlarged reader is no longer narrower than a page that already runs edge to edge.
+
+v0.16.0 (2026-12-16): **Rotate page**, a button (and the R key) that turns the page on screen a quarter turn clockwise, for sideways scans and photos published as PDFs. In the two-page view both pages turn. Each page keeps its turn until the visitor leaves; nothing is stored and the file is untouched. Selection and search marks turn with the page, as they now do on a PDF whose pages carry their own rotation. `no-rotate` opts out. The **image viewer** was repaired with it: a picture opens whole, turning or zooming it no longer cuts it off or puts an edge out of reach, its frame takes the keyboard (R, plus, minus), and a single picture shows no page buttons.
+
+v0.14.1 (2026-12-16): upright pages fill the frame's width and the frame scrolls down them (before, a whole page was fitted to the window's height, so a letter page on a laptop was 480px wide beside empty space); pages wider than tall still show whole; zooming out gets the whole page back. Turning the page starts at its top, and a search result scrolls to its first hit. Enlarge now always draws at least as large as the page view: less padding, the slider and buttons on one row from 1100px, the status line kept for screen readers only, and a higher size limit.
+
+v0.14.0 (2026-12-15), for the 1,769-page R030680 record and modeled on how archive.org's BookReader is laid out (no code from it):
+- **Loading:** `disableStream` + `disableAutoFetch`, so only the shown pages' byte ranges are fetched. On that 41 MB record: 2.4 MB of PDF instead of 24 MB (and still going) eight seconds after page 1.
+- **Layout:** the page comes first; the slider and controls sit in one bar under it, as symbols (aria-label and title carry the names). Search, chapters, visual adjustments and downloads open in a drawer that starts closed, one section at a time.
+- **Scroll view** (`no-scroll` opts out): pages one under another; only those near the screen are drawn.
+- **Slider** (`no-scrubber`): chapter marks, and a small picture of the page when a drag rests.
+- **Chapters:** `data-chapters='[{"page":78,"title":"..."}]'`, in page order.
+- **Share** (`no-share`): copies a link to the page; takes in the site's `[data-rr-share-options]` from its `[data-rr-share-home]`. `data-share-url` is the address it copies.
+- **Downloads** (`no-download`): shown when the site lists files in `data-downloads='[{"label","url","note","external"}]'`; adds the page texts as .txt and the current page as PNG.
+- **Visual adjustments** (`no-adjust`): brightness, contrast, invert, grayscale, on screen only, never saved.
+- **Keys** work anywhere in the reader except its fields (Left/Right, PageUp/PageDown, Home/End, +/-, R to rotate) and leave Ctrl, Alt and Cmd shortcuts alone. **Swipe** turns pages on touch screens.
 
 v0.12.3 (2026-11-25): on a phone the reader draws no "More" menu that would hold one button. With citing off, Enlarge was the menu's only item and sat behind a tap; it now shows in the toolbar itself. With both Cite page and Enlarge the menu is as before.
 

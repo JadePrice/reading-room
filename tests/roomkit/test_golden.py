@@ -31,6 +31,90 @@ on screen), so the section headings and index.html's hash in the lock moved. Not
 2026-11-26, optional pack labels notes_heading and notes_hint: room.css gained one rule
 (#room-content .room__notes-hint), moving its fingerprinted name in every page and the lock.
 Default/example packs set neither label, so no page HTML changed.
+
+2026-12-01, site A frontend antipattern fixes Milestone 1: room.css and search.css replaced
+border-left >1px stripes with 1px rules/surface tints, flattened [data-room-compact]
+desktop finder rows and unclipped Sort, and raised .room__field label to 0.85rem. Only
+room.css's content, fingerprinted name in every page, and the lock moved; no page HTML
+changed.
+
+2026-12-05, summaries are tidied at manifest load (manifest.tidy_summary, the app's rule): the
+fixture's "A  summary<TAB>with   odd<LF>whitespace ..." now reads "A summary with odd
+whitespace ...". Meta descriptions, the lede, the card and the pagefind input moved, and the
+hashes of the pages and files that carry them. Nothing else did.
+
+2026-12-05, Task 3 (offline page for search navigations): offline/index.html gained one
+sentence ("Search needs a connection.") and sw.js gained the excluded-navigation fallback;
+the worker's cache version now also hashes the worker source. Only offline/index.html, sw.js,
+the lock and the hashes that name them moved (in the packs with the PWA on, and the offline
+page where it is built); no other page changed.
+
+2026-12-05, Task 4 (record page at the largest text step on phones): room.css lets the record
+jump tabs wrap whole words (never break inside one) and wraps the topline so the theme pill
+drops below the breadcrumb with a gap. Only room.css's content, its fingerprinted name in
+every page, and the lock moved; no page HTML changed.
+
+2026-12-06, PWA parity follow-up: chrome.css drops nowrap / lets .room-chrome__home wrap
+cleanly at 200% font size (plain, example, example-folded), and room-search.js splits
+multi-word strict hits into tight before loose (example, example-folded). Only asset contents,
+their fingerprinted names across pages, and lock hashes moved.
+
+2026-12-09, lazy rendering: room.css gives .room__section content-visibility:auto with
+contain-intrinsic-size:auto 640px, so an index's off-screen groups skip style and layout (site A's
+489-card index spent 1.6 s there on Lighthouse mobile). Only room.css's content, its
+fingerprinted name and the lock moved; no page HTML changed.
+
+2026-12-13, search box at 200% text: room.css gives .room__field one column,
+minmax(0,1fr), so a wide font no longer pushes the search box off a phone screen. Only
+room.css's content, its fingerprinted name and the lock moved; no page HTML changed.
+
+2026-12-13, Clear button at 200% text: room.css lets the finder's Search and Clear wrap, so Clear
+stays on a 320px screen. Only room.css's content, its fingerprinted name and the lock moved; no
+page HTML changed.
+
+2026-12-13, header dropdown exclusivity (Desktop Safari review): chrome-header.html adds
+name="room-chrome-nav" to each .room-chrome__group <details> (moving example and
+example-folded HTML), and room.js adds toggle/outside-click/Escape dismiss handling (moving
+room.js's fingerprinted name across all three, and the lock hashes).
+
+2026-12-15, R030680 record page (all six moved): the share handler and its CSS moved from
+room-collections.js/collections.css into room.js/room.css (record pages share too, pack
+features.share-records, plus copy-link and native modes), and room.css gained the full-width,
+folding attachment list. Only room.css and room.js, their fingerprinted names in every page,
+the worker's cache version, site A's mobile catalog (it names the assets) and the lock moved; the
+fixtures carry no attachments, no "About these records" note and no record header, so no record
+markup changed (tests/roomkit/sites/test_record_notice_and_share.py, tests/roomkit/test_attachment_links.py).
+
+2026-12-15, the site A favicon (one pack): theme/icon.png is now the rounded-handle logo on
+its cream tile, rendered from pwa/any.svg (owner: the new logo, with a background so it does not
+vanish in dark mode). Only the icon's fingerprinted name in every page, its asset entry, the
+pack hash, the mobile catalog's name and the lock moved.
+
+2026-12-15, all moved (owner, the reader focused on the document): the attachments section sits
+under the reader with each file listed once, the header's share buttons fold into one Share
+button, PDF mounts carry data-downloads (and data-share-url / data-chapters where set), and
+room.css and room.js changed with them. No record text changed.
+Same day, room.css again: the top of a record page is cut to a few lines (one-line breadcrumb,
+summary and long notice) so the document starts higher.
+
+2026-12-16, reader 0.14.1 and the wide reader (owner: empty space beside the document, Enlarge
+drew it smaller): the reader's PDF module and loader, and room.css's rule from 1240px, moved,
+with their fingerprinted names in every page and the lock. site A's golden also gains the dark logo
+and the dark header, menu and footer colors (identity.logo.src_dark); no other pack sets one.
+
+2026-12-16, the document up the page on a phone: the record page's jump links come before its
+notice in the source, and room.css draws the phone header as a title, one row of links and the
+notice. room.css's name moved in every page and the lock.
+
+2026-12-16, one frame around the document: the rules that drop the reader's inner frames, and run
+it edge to edge on a phone, moved from site A's theme to room.css, with a side inset for the status
+line on phones. room.css, its name in every page and the lock moved; no page HTML changed.
+
+2026-12-16, what a record is: a record that is not a PDF names its format beside a symbol on its
+card (room__media), and room.css keeps a video inside the page. The index, room.css and the lock moved.
+
+2026-12-17, pdf.js 6.5.438: pdf.js is an ES module now, which the reader loads itself, so a PDF
+record's page drops the pdf.min.js script tag. Only that line and the page hashes moved.
 """
 
 from __future__ import annotations
@@ -86,9 +170,11 @@ def golden_file(case: str) -> Path:
 
 def golden_bytes(files: dict[str, bytes]) -> bytes:
     """A rendered tree as a golden file: every file under an `=== path ===` header. A mapped
-    theme's fonts and images are pinned by hash and size, not as bytes in a text file."""
+    theme's fonts and images, and a PWA pack's icons (assets/pwa/), are pinned by hash and
+    size, not as bytes in a text file."""
     return b"".join(f"=== {p} ===\n".encode()
-                    + (f"sha256 {B.sha256(files[p])} {len(files[p])}".encode() if p.startswith(B.THEME_DIR) else files[p])
+                    + (f"sha256 {B.sha256(files[p])} {len(files[p])}".encode()
+                       if p.startswith((B.THEME_DIR, "assets/pwa/")) else files[p])
                     + b"\n" for p in sorted(files))
 
 

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-09/schema",
+  "title": "Reading Room Audio Transcript Sidecar",
+  "description": "Timestamped transcript segments paired with an archival audio record by its original SHA-256.",
+  "type": "object",
+  "required": ["version", "segments"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "source_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "model": {
+      "type": "string"
+    },
+    "verified_by": {
+      "type": "string",
+      "description": "Empty or omitted for machine transcripts; reviewer identifier once human-verified."
+    },
+    "assert_absent_passed": {
+      "type": "boolean"
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["start", "end", "text"],
+        "additionalProperties": false,
+        "properties": {
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "text": { "type": "string" },
+          "speaker": { "type": "string" }
+        }
+      }
+    }
+  }
+}

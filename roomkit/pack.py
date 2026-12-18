@@ -24,6 +24,7 @@ Every problem is listed; nothing is guessed. A pack that fails is refused whole.
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
@@ -82,6 +83,10 @@ FEATURE_ROWS = {
     "web-archive": (),  # optional HTML/WACZ records; no parity row until a site enables it
     "share-cards": (),  # build-time 1200x630 PNG share cards; no matrix row
     "share-facebook": (),  # plain sharer.php link on collection pages; no matrix row
+    "share-records": (),  # Share button on record pages (2026-12-15); no matrix row
+    "scroll-phone": (),  # the reader's view on phones (2026-12-16); no matrix row
+    "mobile-feed": (),  # static mobile JSON feeds (mobile/manifest.v1.json, mobile/catalog.<hash>.json)
+    "pwa": (),  # Progressive Web App manifest, service worker, revocation list, and offline fallback
 }
 
 
@@ -162,11 +167,59 @@ def scope_problems(pack: dict) -> list[str]:
 def file_problems(pack: dict, root: Path) -> list[str]:
     ident = pack["identity"]
     files = [f["src"] for f in pack.get("fonts", [])]
-    files += [ident["logo"]["src"]] if ident.get("logo") else []
+    files += [ident["logo"][k] for k in ("src", "src_dark") if ident["logo"].get(k)] if ident.get("logo") else []
+    files += [ident["card_logo"]] if ident.get("card_logo") else []
     files += [ident["favicon"]] if ident.get("favicon") else []
     a11y = pack.get("a11y_toolbar")
     files += [a11y[k] for k in ("css", "icons_css", "icon_font", "contrast_css")] if a11y else []
+    if pack.get("features", {}).get("pwa") is True:
+        pwa = pack.get("pwa") or {}
+        files += [ic["src"] for ic in pwa.get("icons", []) if isinstance(ic, dict) and isinstance(ic.get("src"), str)]
     return [f"{f}: not a file in the pack" for f in files if not (root / f).is_file()]
+
+
+def chapter_problems(pack: dict) -> list[str]:
+    """Chapters run in page order, and the start link opens one of them."""
+    out = []
+    for slug, c in (pack.get("chapters") or {}).items():
+        pages = [x["page"] for x in c["list"]]
+        if any(b <= a for a, b in itertools.pairwise(pages)):
+            out.append(f"chapters.{slug}: pages must go up")
+        if ("start" in c) != ("note" in c):
+            out.append(f"chapters.{slug}: start and note go together")
+        elif "start" in c and c["start"] not in pages:
+            out.append(f"chapters.{slug}: start {c['start']} is not a chapter's page")
+    return out
+
+
+def pwa_problems(pack: dict) -> list[str]:
+    """Check semantic PWA requirements when ``features.pwa`` is ``True``."""
+    if pack.get("features", {}).get("pwa") is not True:
+        return []
+    pwa = pack.get("pwa")
+    if not isinstance(pwa, dict):
+        return ["pwa: required object when features.pwa is true"]
+    out: list[str] = []
+    for field in ("name", "short_name"):
+        val = pwa.get(field)
+        if not isinstance(val, str) or not val.strip():
+            out.append(f"pwa.{field}: must be a non-empty string")
+    icons = pwa.get("icons")
+    if not isinstance(icons, list) or not icons:
+        return out + ["pwa.icons: must be a non-empty list"]
+    has_192 = any("192x192" in str(ic.get("sizes", "")).split() for ic in icons if isinstance(ic, dict))
+    has_512 = any("512x512" in str(ic.get("sizes", "")).split() for ic in icons if isinstance(ic, dict))
+    has_maskable = any(ic.get("purpose") == "maskable" for ic in icons if isinstance(ic, dict))
+    for idx, ic in enumerate(icons):
+        if isinstance(ic, dict) and len(str(ic.get("purpose", "any")).split()) > 1:
+            out.append(f"pwa.icons[{idx}].purpose: combined purpose is not allowed; split into 'any' and 'maskable'")
+    if not has_192:
+        out.append("pwa.icons: must include a 192x192 icon")
+    if not has_512:
+        out.append("pwa.icons: must include a 512x512 icon")
+    if not has_maskable:
+        out.append("pwa.icons: must include a maskable icon")
+    return out
 
 
 def feature_problems(pack: dict, matrix: list[dict]) -> list[str]:
@@ -189,6 +242,8 @@ def validate(pack: object, root: Path | None = None, matrix: list[dict] | None =
         out += contrast_problems(pack["tokens"], backdrop, "light" if dark else "tokens")
         out += contrast_problems(dark, backdrop, "dark") if dark else []
     out += scope_problems(pack)
+    out += pwa_problems(pack)
+    out += chapter_problems(pack)
     out += file_problems(pack, root) if root is not None else []
     out += feature_problems(pack, matrix) if matrix is not None else []
     return out

@@ -60,12 +60,13 @@ def test_the_reader_promises_a_fallback_contract():
 
 def test_vendored_pdfjs_is_the_pinned_upstream_build():
     # Roadmap P4: the hashes the README records, which are upstream's
-    # (pdfjs-dist 3.11.174). A re-vendor changes the README table and this
+    # (pdfjs-dist 6.5.438). A re-vendor changes the README table and this
     # together, or fails here.
     readme = (ENGINE / "README.md").read_text()
-    recorded = dict(re.findall(r"^\| `(pdf[\w.]+\.js)` \| `([0-9a-f]{64})` \|$", readme, re.MULTILINE))
-    vendored = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                for p in (ENGINE / "vendor" / "pdfjs").glob("*.js")}
+    recorded = dict(re.findall(r"^\| `([\w./-]+\.(?:js|wasm))` \| `([0-9a-f]{64})` \|$", readme, re.MULTILINE))
+    root = ENGINE / "vendor" / "pdfjs"
+    vendored = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in root.rglob("*") if p.suffix in (".js", ".wasm")}
     assert recorded and recorded == vendored
 
 
@@ -78,8 +79,16 @@ def test_sync_writes_a_manifest_that_verifies(tmp_path):
     for name in ["rr-reader.js", "VERSION", *(f"modules/{m}" for m in MODULES)]:
         assert f"  {name}\n" in manifest
     assert (assets / "vendor" / "pdfjs" / "pdf.min.js").is_file()
+    assert list((assets / "vendor" / "pdfjs").glob("wasm-*/openjpeg.wasm"))
     check = subprocess.run(
         "sha256sum -c MANIFEST.sha256 2>/dev/null || shasum -a 256 -c MANIFEST.sha256",
         shell=True, cwd=out, capture_output=True, text=True, check=False,
     )
     assert check.returncode == 0, check.stdout + check.stderr
+
+
+def test_pdfs_load_only_the_pages_shown():
+    """Both options or pdf.js downloads the whole file behind the reader (R030680, 41 MB)."""
+    src = (SRC / "modules" / "rr-reader-pdf.js").read_text(encoding="utf-8")
+    call = src[src.index("pdfjsLib.getDocument("):][:200]
+    assert "disableStream: true" in call and "disableAutoFetch: true" in call

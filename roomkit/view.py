@@ -24,7 +24,7 @@ from . import page_text as PT
 from . import search as S
 from . import site_collections as CO
 from . import topics as TP
-from .manifest import PDF, READER, THUMB_TYPES, Document, Manifest
+from .manifest import AUDIO, IMAGE, PDF, READER, TABLE, TEXT, THUMB_TYPES, VIDEO, Document, Manifest
 
 
 def slugify(s: str) -> str:
@@ -90,32 +90,36 @@ def read_aloud_on(doc: Document, pack: dict) -> bool:
     read-aloud switch, a mount the engine fills, page texts to read (the mount's
     data-pages-url), and no gate (the player wires mounts at load, and a gated
     mount only gets its data-file-url on "Show document")."""
-    if not pack.get("features", {}).get("read-aloud") or doc.is_snapshot or doc.display.get("gate"):
+    if not pack.get("features", {}).get("read-aloud") or doc.is_snapshot or doc.display.get("gate") or doc.ext in AUDIO:
         return False
     if doc.has_file and doc.pages and doc.ext in READER:
         return True
     return doc.is_text_only and bool(doc.search_text or doc.pages)
 
 
-def reader_view(doc: Document, at: str, read_aloud: bool = False) -> dict:
+def reader_view(doc: Document, at: str, read_aloud: bool = False, scroll_phone: bool = False) -> dict:
     """The reader mount (or the download block for files the engine cannot show)."""
     snap = doc.snapshot
     is_wacz = snap.get("kind") == "wacz"
     has_pages = bool(doc.pages or (doc.is_text_only and doc.search_text))
     return {"has_file": doc.has_file, "no_file": doc.display.get("no_file", ""),
-            "mount": doc.is_snapshot or doc.ext in READER, "pdf": doc.ext in PDF,
-            "kind": "HTML mirror" if snap.get("kind") == "html" else ("WACZ archive" if is_wacz else ("PDF" if doc.ext in PDF else "file")),
+            "mount": doc.is_snapshot or doc.ext in READER, "pdf": doc.ext in PDF, "audio": doc.ext in AUDIO,
+            "video": doc.ext in VIDEO and not doc.is_snapshot,
+            "kind": "HTML mirror" if snap.get("kind") == "html" else ("WACZ archive" if is_wacz else ("PDF" if doc.ext in PDF else ("audio recording" if doc.ext in AUDIO else ("video" if doc.ext in VIDEO else "file")))),
             "file_url": snap.get("url", doc.file_url), "download_url": snap.get("url", doc.download_url),
             # display.gate: the reader waits for "Show document" (room.js), loading nothing before.
             "gate": bool(doc.display.get("gate")),
             # The reader may load a verified viewing copy; every link stays the original.
             "reader_url": snap.get("url", doc.view_url or doc.file_url), "view_note": bool(doc.view_url),
+            "view_mime": doc.view_mime, "transcript_url": doc.transcript_url,
+            "peaks": json.dumps(list(doc.peaks), separators=(",", ":")) if doc.peaks else "",
             "snapshot_kind": snap.get("kind", ""), "snapshot_page": snap.get("page", ""), "snapshot_ts": snap.get("ts", ""),
             "ext": doc.ext, "mime": doc.mime, "slug": doc.slug, "title": doc.title, "poster_url": doc.poster_url,
             # With page texts, the engine (0.6.0+) searches them in the browser.
             "pages_url": f"{at}{doc.slug}/pages.json" if has_pages else "",
             "read_aloud": read_aloud,
-            "features": "spread,search,lightbox,fullscreen" if doc.pages else "spread,lightbox,fullscreen"}
+            "features": ("spread,search,lightbox,fullscreen" if doc.pages else "spread,lightbox,fullscreen")
+            + (",scroll-phone" if scroll_phone and doc.ext in PDF else "")}
 
 
 def _details(doc: Document, m: Manifest, at: str) -> list[dict]:
@@ -159,11 +163,48 @@ def _groups(doc: Document, m: Manifest, at: str) -> list[dict]:
     return out
 
 
+NOTES_NOTICE_HEADING = "About these records"
+# Past this many files the attachment lists start folded, so a record that carried
+# hundreds (R030680: 304) does not push everything under it tens of thousands of px down.
+ATTACHMENTS_FOLD_AT = 12
+
+
+def _doc_share(doc: Document, m: Manifest, pack: dict) -> dict | None:
+    """Share options on a record page (pack features.share-records): copy link, email, the
+    device's own share sheet where it has one, and plain links to the common networks (no
+    third-party script anywhere). The URL is the live record, never a staging mount, as the
+    canonical link is. Facebook stays behind its own switch (share-facebook)."""
+    feats = pack.get("features", {})
+    if not feats.get("share-records"):
+        return None
+    url = f"{m.site.base_url}{m.site.room_path}{doc.slug}/"
+    u, t = quote(url, safe=""), quote(doc.title, safe="")
+    links = [
+        {"label": "Email", "url": f"mailto:?subject={t}&body={u}", "external": False},
+        {"label": "Bluesky", "url": f"https://bsky.app/intent/compose?text={quote(doc.title + ' ' + url, safe='')}",
+         "external": True},
+        {"label": "X", "url": f"https://x.com/intent/post?url={u}&text={t}", "external": True},
+        {"label": "Reddit", "url": f"https://www.reddit.com/submit?url={u}&title={t}", "external": True},
+        {"label": "LinkedIn", "url": f"https://www.linkedin.com/sharing/share-offsite/?url={u}", "external": True},
+    ]
+    if feats.get("share-facebook"):
+        links.insert(1, {"label": "Facebook", "url": f"https://www.facebook.com/sharer/sharer.php?u={u}",
+                         "external": True})
+    return {"url": url, "title": doc.title, "links": links}
+
+
 def doc_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
     d, labels = doc.display, pack.get("labels", {})
     crumbs = d.get("breadcrumbs") or [{"label": labels.get("room", "Reading Room"), "url": at}, {"label": doc.title}]
     eb = d.get("eyebrow")
     notice = d.get("notice")
+    notes = d.get("notes") or ""
+    # A record's own context note (first line "About these records") is a notice: it
+    # frames everything in the record, so it sits above the reader, not under the
+    # citations (R030680, 2026-12-15). A collection notice, when there is one, wins.
+    if not notice and notes.startswith(NOTES_NOTICE_HEADING + "\n"):
+        notice = {"heading": NOTES_NOTICE_HEADING, "body": notes[len(NOTES_NOTICE_HEADING) + 1:].strip()}
+        notes = ""
     hdr = d.get("header")
     header_view = None
     if hdr:
@@ -182,10 +223,13 @@ def doc_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
         "badge_sr": d.get("badge_sr", ""),
         "released": d.get("released", ""), "released_label": labels.get("released", "Released"),
         "summary": doc.summary,
-        "notice": {"heading": notice["heading"], "body": notice["body"], "report": notice.get("report", "")}
+        "notice": {"heading": notice["heading"], "body": notice["body"], "report": notice.get("report", ""),
+                   "lead": (pack.get("notice_leads") or {}).get(doc.slug, ""),
+                   "paras": [x for x in notice["body"].split("\n") if x.strip()]}
                   if notice else None,
-        "reader_label": "Document" if doc.ext in READER else "File",
-        "reader": reader_view(doc, at, read_aloud_on(doc, pack)),
+        "share": _doc_share(doc, m, pack),
+        "reader_label": "Recording" if doc.ext in AUDIO else ("Video" if doc.ext in VIDEO else ("Document" if doc.ext in READER else "File")),
+        "reader": {**reader_view(doc, at, read_aloud_on(doc, pack), bool(pack.get("features", {}).get("scroll-phone"))), **_chapters_view(doc, pack), **_downloads_view(doc, m, pack)},
         # The text view's links (pack features.page-text), or None.
         "text": {"url": f"{at}{PT.text_path(doc)}", "download_url": f"{at}{PT.txt_path(doc)}"}
                 if PT.on(doc, pack) else None,
@@ -193,6 +237,7 @@ def doc_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
         "provenance": _snapshot_provenance(doc, m),
         "file_kind": "PDF" if doc.ext in PDF else "file",
         "has_file": doc.has_file,
+        "views_url": views_url(pack), "slug": doc.slug,
         "file_url": doc.file_url, "download_url": doc.download_url, "archive_url": doc.archive_url,
         "citation": doc.citation,
         "citations": doc.citations,
@@ -200,8 +245,112 @@ def doc_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
         "groups": _groups(doc, m, at),
         "notes_heading": labels.get("notes_heading", "Notes"),
         "notes_hint": labels.get("notes_hint", ""),
-        "notes_lines": d["notes"].split("\n") if d.get("notes") else [],
+        "notes_lines": notes.split("\n") if notes else [],
+        "attached_to": _attached_to_view(doc, m, at),
+        "attachments": _attachments_view(doc, m, at),
     }}
+
+
+def _size_words(n: int | None) -> str:
+    return "" if not n else (f"{n / 1e6:.1f} MB" if n >= 1e6 else f"{max(1, round(n / 1e3))} KB")
+
+
+def _downloads_view(doc: Document, m: Manifest, pack: dict) -> dict:
+    """The files the reader's Download menu lists, and the live URL its Share menu copies."""
+    if doc.ext not in PDF or not doc.has_file or doc.is_snapshot:
+        return {}
+    files = [{"label": "PDF", "url": doc.download_url, "note": _size_words(doc.bytes)}]
+    if doc.archive_url:
+        files.append({"label": "Copy at the Internet Archive", "url": doc.archive_url, "external": True})
+    share = _doc_share(doc, m, pack)
+    return {"downloads": json.dumps(files, separators=(",", ":"), ensure_ascii=False),
+            "share_url": share["url"] if share else ""}
+
+
+def _chapters_view(doc: Document, pack: dict) -> dict:
+    """The record's chapters from the pack, for the reader's menu and the start line.
+    Page-counted PDFs only; a chapter past the last page is a pack mistake, so it raises."""
+    c = (pack.get("chapters") or {}).get(doc.slug)
+    if not c:
+        return {}
+    if doc.ext not in PDF or not doc.pages:
+        raise ValueError(f"chapters.{doc.slug}: only a PDF with page texts can have chapters")
+    last = len(doc.pages)
+    late = [x["page"] for x in c["list"] if x["page"] > last]
+    if late:
+        raise ValueError(f"chapters.{doc.slug}: page {late[0]} is past the last page ({last})")
+    return {"chapters": json.dumps(c["list"], separators=(",", ":"), ensure_ascii=False),
+            "chapter_note": c.get("note", ""), "chapter_start": c.get("start", 0)}
+
+
+def _page_url(slug: str, at: str, page: int | None) -> str:
+    """A record's page link; the reader opens #page-N (rr-reader-pdf.js)."""
+    return f"{at}{slug}/" + (f"#page-{page}" if page else "")
+
+
+def _attached_to_view(doc: Document, m: Manifest, at: str) -> dict | None:
+    """"Attached to <parent>, page N": where this file was inside another record."""
+    link = doc.attached_to
+    parent = next((d for d in m.documents if d.slug == link.get("slug")), None) if link else None
+    if parent is None:
+        return None
+    pages = list(link["pages"])
+    return {
+        "title": parent.title,
+        "url": f"{at}{parent.slug}/",
+        "label": "page" if len(pages) == 1 else "pages",
+        "pages": [{"n": n, "url": _page_url(parent.slug, at, n)} for n in pages],
+    }
+
+
+def _attachments_view(doc: Document, m: Manifest, at: str) -> dict | None:
+    """Every file this record carried, each listed once with all the pages that carried it
+    (R030680: 304 references are 122 records), linked to its own record or with the reason it
+    is not one (owner decision D2: note every one, logos and signatures included)."""
+    if not doc.attachments:
+        return None
+    titles = {d.slug: d.title for d in m.documents}
+    rows: dict = {}
+    for a in doc.attachments:
+        slug = a.get("slug") if a.get("slug") in titles else ""
+        reason = "" if slug else _disposition_reason(a["disposition"])
+        row = rows.setdefault(slug or (a["name"], reason), {
+            "title": titles.get(slug, ""), "url": f"{at}{slug}/" if slug else "", "reason": reason,
+            "names": [], "pages": set(), "count": 0})
+        row["count"] += 1
+        if a["name"] not in row["names"]:
+            row["names"].append(a["name"])
+        if a.get("page"):
+            row["pages"].add(a["page"])
+    out = []
+    for r in rows.values():
+        pages = sorted(r["pages"])
+        ext = r["names"][0].rpartition(".")[2].upper() if "." in r["names"][0] else "FILE"
+        out.append({**r, "name": r["names"][0], "more_names": len(r["names"]) - 1, "type": ext[:5],
+                    "pages": [{"n": n, "url": _page_url(doc.slug, at, n)} for n in pages]})
+    out.sort(key=lambda r: (not r["pages"], r["pages"][0]["n"] if r["pages"] else 0))
+    published, others = [r for r in out if r["url"]], [r for r in out if not r["url"]]
+    return {"count": len(doc.attachments), "published": published, "others": others,
+            "others_count": sum(r["count"] for r in others),
+            "types": sorted({r["type"] for r in published}),
+            "fold": len(published) > ATTACHMENTS_FOLD_AT,
+            "others_fold": len(others) > ATTACHMENTS_FOLD_AT or len(published) > ATTACHMENTS_FOLD_AT}
+
+
+# Plain words for an attachment's disposition, as the manifest names it.
+_REASONS = {
+    "not-a-record": "Not a record",
+    "duplicate-of": "Same file as another record",
+    "withheld": "Withheld",
+    "unreadable": "Could not be opened",
+    "published-as": "Published as its own record",
+}
+
+
+def _disposition_reason(disposition: str) -> str:
+    kind, _, detail = disposition.partition(":")
+    head = _REASONS.get(kind.strip(), kind.strip().capitalize())
+    return f"{head}: {detail.strip()}" if detail.strip() else head
 
 
 def text_view(doc: Document, m: Manifest, at: str, pack: dict) -> dict:
@@ -260,6 +409,11 @@ def page_size(pack: dict) -> int:
     """layout.page_size: records per page on the index and facet pages; 0 is one page."""
     n = pack.get("layout", {}).get("page_size")
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+
+
+def views_url(pack: dict) -> str:
+    """layout.views: the site's route that counts a record's visitors; "" is no counter."""
+    return pack.get("layout", {}).get("views") or ""
 
 
 def thumb_path(doc: Document) -> str:
@@ -322,6 +476,24 @@ def _blurbs(m: Manifest, pack: dict) -> dict[str, str]:
     return {r["title"]: r["blurb"] for r in _grid_rows(m) if r.get("blurb")}
 
 
+# What a record that is not a PDF is called on its card, with its symbol (media-icons.html).
+MEDIA = {**dict.fromkeys(VIDEO, ("video", "Video")), **dict.fromkeys(AUDIO, ("audio", "Audio")),
+         **dict.fromkeys(IMAGE | {"tif", "tiff", "heic", "heif"}, ("image", "Image")),
+         **dict.fromkeys(TABLE | {"xls", "xlsx"}, ("table", "Data table")),
+         **dict.fromkeys(TEXT | {"doc", "docx"}, ("text", "Text document")),
+         "msg": ("text", "Email file"), "eml": ("text", "Email file"), "pptx": ("file", "Slides"),
+         "zip": ("file", "ZIP archive")}
+
+
+def _media(doc: Document) -> dict:
+    """{"media", "media_label"}: empty for a PDF. A text-only record has the symbol but no
+    label: its card already says it is text."""
+    if not doc.ext:
+        return {"media": "text", "media_label": ""}
+    kind, label = MEDIA.get(doc.ext, ("", ""))
+    return {"media": kind, "media_label": label}
+
+
 def _card(doc: Document, at: str, multi: tuple[str, ...] = (), sortable: bool = False, n: int = 0,
           blurbs: dict[str, str] | None = None) -> dict:
     ix = doc.index
@@ -331,7 +503,7 @@ def _card(doc: Document, at: str, multi: tuple[str, ...] = (), sortable: bool = 
     blob = " ".join([doc.title, doc.summary, doc.agency, ix.get("group", ""), ix.get("card_date", ""),
                      *ix.get("meta", []), *ix.get("facets", {}).values(),
                      *([ix["badge"]] if ix.get("badge") else [])]).lower()
-    return {"text": re.sub(r"\s+", " ", blob).strip(), "group": ix.get("group", ""),
+    return {**_media(doc), "text": re.sub(r"\s+", " ", blob).strip(), "group": ix.get("group", ""),
             "facets": [{"name": k, "value": v} for k, v in sorted(ix.get("facets", {}).items())],
             # A multi-valued facet (vendor): the values as JSON, matched whole by room.js.
             "multi": [{"name": n, "json": json.dumps(ix.get("browse", {}).get(n, []), ensure_ascii=False)} for n in multi],
@@ -349,6 +521,21 @@ def _number(v: object) -> int | None:
     """An exported count ("11", "1,234", "70 files") as a number, or None."""
     m = re.match(r"\s*([0-9][0-9,]*)", str(v or ""))
     return int(m.group(1).replace(",", "")) if m else None
+
+
+def _entity_weight(n: int | None) -> int:
+    n = n or 0
+    if n <= 0:
+        return 0
+    if n == 1:
+        return 1
+    if n <= 3:
+        return 2
+    if n <= 9:
+        return 3
+    if n <= 29:
+        return 4
+    return 5
 
 
 def _suggest_list(m: Manifest, at: str, sg: dict) -> dict:
@@ -463,6 +650,7 @@ def index_view(m: Manifest, at: str, pack: dict, facet_pages: list[dict] | None 
         "groups_noun": _noun(group_count, labels["group_singular"], labels["groups_plural"]),
         "years": list(ix["years"]) if ix.get("years") else ([years[0], years[-1]] if years else []),
         "links": [{"label": ln["label"], "url": ln["url"], "text": ln.get("text", "")} for ln in ix.get("links", [])],
+        "bulk_download": ix.get("bulk_download"),
         "search_placeholder": labels.get("search_placeholder", "Title, agency, summary..."),
         # Corpus search (pack features.corpus-search): room-search.js owns the finder and
         # loads the Pagefind index from here. None: room.js filters the cards as before.
@@ -531,7 +719,7 @@ def _added(m: Manifest, at: str, n: int, labels: dict, skip: set[str]) -> dict |
 
 
 def _lead_item(d: Document, at: str, date: str, shown: str, verb: str = "") -> dict:
-    return {"title": d.title, "url": f"{at}{d.slug}/", "date": date, "card_date": shown, "verb": verb,
+    return {**_media(d), "title": d.title, "url": f"{at}{d.slug}/", "date": date, "card_date": shown, "verb": verb,
             "group": d.index.get("group", ""),
             # The record's first page (index.thumb, when an exporter step adds one).
             "thumb_url": at + thumb_path(d) if d.index.get("thumb") else ""}
@@ -591,8 +779,14 @@ def _head_block(p: dict, m: Manifest, at: str) -> dict:
 
 
 def _entity_link(e: dict, m: Manifest, at: str) -> dict:
+    count_num = _number(e.get("count"))
     return {"key": E.key(e["type"], e["slug"]), "label": e["label"], "kind": e.get("kind", ""),
-            "count": e.get("count", ""), "url": _rebase_url(e["url"], m, at)}
+            "count": e.get("count", ""), "url": _rebase_url(e["url"], m, at),
+            "icon": e.get("icon", ""), "code": e.get("code", ""),
+            "tags": " ".join(e.get("tags", ())), "count_num": count_num or 0,
+            "weight": _entity_weight(count_num),
+            "match": (e.get("match") or " ".join(
+                x for x in (e["label"], e.get("code", "")) if x)).lower()}
 
 
 def entity_index_view(m: Manifest, at: str, pack: dict) -> dict:
@@ -601,8 +795,12 @@ def entity_index_view(m: Manifest, at: str, pack: dict) -> dict:
     return {**_chrome(pack, at), "entities": {
         **_head_block(ix, m, at),
         "groups": [{"id": f"room-etype-{g['type']}", "type": g["type"], "heading": g["heading"],
-                    "count": g.get("count", ""), "entities": [_entity_link(e, m, at) for e in g["entities"]]}
-                   for g in ix["groups"]]}}
+                    "count": g.get("count", ""), "icon": g.get("icon", ""),
+                    "entities": [_entity_link(e, m, at) for e in g["entities"]]}
+                   for g in ix["groups"]],
+        "search": ix.get("search"), "filters": ix.get("filters"),
+        "sort": _sort_view(ix.get("sort")),
+        "no_matches": ix.get("no_matches") or ix["empty_text"]}}
 
 
 def entity_view(p: dict, m: Manifest, at: str, pack: dict) -> dict:
@@ -777,7 +975,7 @@ def chrome_view(pack: dict, at: str = "") -> dict:
     if not c:
         return {"skip_text": SKIP_TEXT, "header": None, "footer": None, "site": site, "a11y": a11y}
     lg = ident.get("logo")
-    logo = ({"src": urls[lg["src"]], "alt": lg["alt"], "width": lg.get("width"), "height": lg.get("height")}
+    logo = ({"src": urls[lg["src"]], "src_dark": urls.get(lg.get("src_dark") or "", ""), "alt": lg["alt"], "width": lg.get("width"), "height": lg.get("height")}
             if lg and lg["src"] in urls else None)
     here = lambda url: bool(at) and bool(url) and urlsplit(url).path == at
     nav = [{"label": it["label"], "url": it.get("url", ""), "group": "links" in it,

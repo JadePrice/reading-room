@@ -720,7 +720,9 @@ def test_a_site_suggestion_can_set_one_of_the_finders_filters(site_room):
     # The filter is set and the text cleared: the records of that year, not a search for "2026".
     assert page.locator("#room-f-year").input_value() == "2026" and q.input_value() == ""
     page.wait_for_function("() => document.querySelector('[data-room-count]').textContent === '1 of 5 records match'")
-    assert [a.inner_text() for a in page.locator(".room__card:not([hidden]) .room__card-title a").all()] == ["Camera Contract"]
+    # text_content, not inner_text: room.css lazy-renders sections (content-visibility:auto), and
+    # innerText of a card in a section not yet laid out is empty though the card is there.
+    assert [t.strip() for t in page.locator(".room__card:not([hidden]) .room__card-title a").all_text_contents()] == ["Camera Contract"]
     page.close()
 
 

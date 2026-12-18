@@ -18,7 +18,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Not found | Reading Room</title>
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -29,7 +29,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -57,11 +57,11 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 </body>
 </html>
 
-=== assets/room-search.00dacac49c67.js ===
+=== assets/room-search.9b87356ca0d5.js ===
 (function () {
   "use strict";
   // The index's finder when the pack turns corpus search on (search.py). Text is
@@ -282,10 +282,14 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     var next = hits.slice(drawn, drawn + PAGE);
     drawn += next.length;
     more.hidden = drawn >= hits.length;
-    var data = Promise.all(next.map(function (r) { return r.data(); }));
+    var data = Promise.all(next.map(function (r) { return r.data().then(function (d) { return { d: d, loose: !!r._loose }; }); }));
     drawing = drawing.then(function () { return data; }).then(function (ds) {
       if (my !== token) { return; }
-      ds.forEach(function (d) { list.appendChild(resultItem(d)); });
+      ds.forEach(function (x) {
+        var li = resultItem(x.d);
+        if (x.loose) { li.setAttribute("data-room-loose", ""); }
+        list.appendChild(li);
+      });
     });
     return drawing;
   }
@@ -313,10 +317,15 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     if (jump) { jump.hidden = true; }
     results.hidden = !found.length;
     if (empty) { empty.hidden = found.length > 0; }
-    count.textContent = found.length + " of " + total + " " + noun() + " match";
+    var shownCount = (info && !info.tier && info.loose && typeof info.tight === "number") ? info.tight : found.length;
+    count.textContent = shownCount + " of " + total + " " + noun() + " match";
     if (found.length) { showNotice(info, text); }
     if (window.roomPager) { window.roomPager.off(); }
-    return drawMore(my);
+    // The count shows at once; the first page can take seconds (a long record's text loads
+    // whole). Busy until it is drawn, so the list says "Loading" instead of standing empty.
+    results.setAttribute("aria-busy", "true");
+    var done = function () { if (my === token) { results.removeAttribute("aria-busy"); } };
+    return drawMore(my).then(done, function (e) { done(); throw e; });
   }
 
   // A sort other than default orders text hits as it orders cards (room.js compare), by
@@ -371,6 +380,46 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     }
     return vocabLoading;
   }
+  // Split multi-word strict hits into tight (every word or whole phrase in card text, or
+  // every word within one Pagefind sub_result passage) and loose (words only met far apart).
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function wordPatterns(ws) {
+    return ws.map(function (w) { return new RegExp("(^|[^\\p{L}\\p{N}])" + escapeRe(w), "iu"); });
+  }
+  function hasAllWords(hay, patterns) {
+    return patterns.every(function (re) { return re.test(hay); });
+  }
+  function stripHtml(html) {
+    return decode(String(html || "").replace(/<[^>]+>/g, " ")).toLowerCase();
+  }
+  function wrapHit(r, d, isLoose) {
+    return { id: r.id, slug: r.slug, score: r.score, _loose: isLoose, data: function () { return Promise.resolve(d); } };
+  }
+  function splitStrict(found, text, urls) {
+    var ws = tierWords(text);
+    if (ws.length <= 1 || !found.length) {
+      return Promise.resolve({ hits: found, tight: found.length, loose: 0 });
+    }
+    var lc = text.toLowerCase().trim(), patterns = wordPatterns(ws);
+    return Promise.all(found.map(function (r) {
+      var slug = r.slug || slugOf(urls[r.id]) || r.id;
+      var card = bySlug[slug];
+      var cardText = card ? (card.getAttribute("data-room-text") || "").toLowerCase() : "";
+      if (cardText && (cardText.indexOf(lc) !== -1 || hasAllWords(cardText, patterns))) {
+        return Promise.resolve({ r: r, loose: false });
+      }
+      return r.data().then(function (d) {
+        var subs = d && d.sub_results ? d.sub_results : [];
+        var isTight = subs.some(function (s) { return hasAllWords(stripHtml(s.excerpt), patterns); }) ||
+          (!subs.length && hasAllWords(stripHtml(d && d.excerpt), patterns));
+        return { r: wrapHit(r, d, !isTight), loose: !isTight };
+      });
+    })).then(function (checked) {
+      var tight = checked.filter(function (x) { return !x.loose; }).map(function (x) { return x.r; });
+      var loose = checked.filter(function (x) { return x.loose; }).map(function (x) { return x.r; });
+      return { hits: tight.concat(loose), tight: tight.length, loose: loose.length };
+    });
+  }
   // The tiers (room-search-tiers.js) over this room's index. Resolves { found, info }:
   // the hits as the page lists them, and what happened, for the notice. `phrase` false
   // leaves out the whole-query card hits, as the eval's index mode does.
@@ -378,12 +427,16 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
     return resultUrls().then(function (urls) {
       var strictQ = pagefindQuery(text);
       var key = function (r) { return r.slug || slugOf(urls[r.id]) || r.id; };
-      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, r: r }; }); };
+      var entries = function (rs) { return rs.map(function (r) { return { key: key(r), score: r.score || 0, loose: !!r._loose, r: r }; }); };
       var search = function (qs) { return pf.search(qs, { filters: filters }).then(function (res) { return entries((res && res.results) || []); }); };
       return TIERS.run({
         words: tierWords(text), minStrict: GEN, maxTier: opts.maxTier,
         hasFilters: Object.keys(filters).length > 0,
-        strict: function () { return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(entries); },
+        strict: function () {
+          return textHits(pf, text, strictQ, filters, keep, !opts.phrase).then(function (found) {
+            return splitStrict(found, text, urls);
+          }).then(function (sp) { return entries(sp.hits); });
+        },
         search: search,
         exists: function (w) { return pf.search(w).then(function (res) { return !!(res && res.results && res.results.length); }); },
         vocab: vocab,
@@ -397,7 +450,9 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       var words = pagefindQuery(text);
       if (!pf || !words) { return []; }
       var job = TIERS ? tiered(pf, text, {}, function () { return true; }, { phrase: true })
-                      : textHits(pf, text, words, {}, function () { return true; }).then(function (found) { return { found: found }; });
+                      : Promise.all([textHits(pf, text, words, {}, function () { return true; }), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits }; });
       return job.then(function (r) { return Promise.all(r.found.map(function (x) { return x.data(); })); })
         .then(function (ds) { return ds.map(function (d) { return d.url; }); });
     });
@@ -412,10 +467,14 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       if (!pf || !words) { return { slugs: [], tier: 0, strict: 0 }; }
       var all = function () { return true; };
       var job = TIERS ? tiered(pf, text, {}, all, { phrase: !!opts.phrase, maxTier: opts.maxTier })
-                      : textHits(pf, text, words, {}, all, !opts.phrase).then(function (found) { return { found: found, info: { tier: 0, strict: found.length } }; });
+                      : Promise.all([textHits(pf, text, words, {}, all, !opts.phrase), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits, info: { tier: 0, strict: sp.hits.length, tight: sp.tight, loose: sp.loose } }; });
       return Promise.all([job, resultUrls()]).then(function (x) {
-        return { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
-                 tier: x[0].info.tier, strict: x[0].info.strict };
+        var res = { slugs: x[0].found.map(function (r) { return r.slug || slugOf(x[1][r.id]) || r.id; }),
+                    tier: x[0].info.tier, strict: x[0].info.strict };
+        if (opts.detail) { res.tight = x[0].info.tight; res.loose = x[0].info.loose; }
+        return res;
       });
     });
   };
@@ -433,7 +492,9 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
       if (!words) { showCards([text.toLowerCase()]); return; }
       var filters = pagefindFilters();
       var job = TIERS ? tiered(pf, text, filters, R.passes, { phrase: true })
-                      : textHits(pf, text, words, filters, R.passes).then(function (found) { return { found: found }; });
+                      : Promise.all([textHits(pf, text, words, filters, R.passes), resultUrls()])
+                          .then(function (x) { return splitStrict(x[0], text, x[1]); })
+                          .then(function (sp) { return { found: sp.hits, info: { tier: 0, strict: sp.hits.length, tight: sp.tight, loose: sp.loose } }; });
       return job.then(function (r) {
         return sorted(r.found).then(function (found) {
           if (my === token) { return showResults(found, my, r.info, text); }
@@ -767,7 +828,7 @@ Header set Cache-Control "public, max-age=0, s-maxage=3600, must-revalidate"
   run(false);
 }());
 
-=== assets/room.9186c403f7d5.css ===
+=== assets/room.225ba1f1a098.css ===
 /* roomkit shared reading-room styles. Tokens come from the site's theme. */
 #room-content{--room-page-bg:transparent;--room-page-ink:#1d1b18;--room-page-ink-soft:#5b5650;--room-page-link:#1f4e8c;
 --room-surface:#fff;--room-surface-sunk:#f4f2ee;--room-ink:#1d1b18;--room-ink-soft:#57524b;--room-rule:#d9d4cc;
@@ -801,7 +862,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__stats{display:flex;flex-wrap:wrap;gap:8px 24px;margin-top:16px;color:var(--room-page-ink-soft)}
 #room-content .room__stat{font-family:var(--room-font-display);font-size:1.4rem;font-weight:700;color:var(--room-page-ink);margin-right:.25em}
 #room-content .room__head-link{margin-top:12px;color:var(--room-page-ink-soft)}
-#room-content .room__notice{max-width:var(--room-measure);margin:0 0 24px;padding:14px 18px;border-left:4px solid var(--room-accent);background:var(--room-surface);color:var(--room-ink);border-radius:4px}
+#room-content .room__notice{max-width:var(--room-measure);margin:0 0 24px;padding:14px 18px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);color:var(--room-ink);border-radius:var(--room-radius)}
 #room-content .room__gate{margin:16px 0 24px;padding:12px 16px;background:var(--room-surface);border:1px solid var(--room-rule);border-radius:var(--room-radius)}
 #room-content .room__gate .rr-reader__fallback-links{margin-bottom:8px}
 #room-content .room__notice h2{font-size:.85rem;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
@@ -835,7 +896,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content a.room__btn{color:var(--room-on-accent)}
 #room-content a.room__btn--ghost{color:var(--room-ink)}
 #room-content .room__btn:hover{text-decoration:underline}
-#room-content .room__cite-text{font-size:.92rem;color:var(--room-ink);padding:10px 12px;border-left:3px solid var(--room-rule);background:var(--room-surface-sunk);border-radius:0 6px 6px 0;overflow-wrap:anywhere;margin-bottom:10px}
+#room-content .room__cite-text{font-size:.92rem;color:var(--room-ink);padding:10px 12px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);border-radius:6px;overflow-wrap:anywhere;margin-bottom:10px}
 #room-content .room__cite-copy[data-copied="1"]{border-color:var(--room-link);color:var(--room-link)}
 #room-content .room__cite-switcher{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
 #room-content .room__cite-tab{display:inline-flex;align-items:center;min-height:36px;padding:4px 12px;border:1px solid var(--room-rule);border-radius:var(--room-radius-pill,9999px);background:transparent;color:var(--room-ink-soft);font:inherit;font-size:.82rem;font-weight:600;cursor:pointer}
@@ -848,7 +909,7 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__chips{display:flex;flex-wrap:wrap;gap:6px}
 #room-content .room__links{display:grid;gap:8px}
 #room-content .room__item{display:inline-flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;max-width:100%;color:var(--room-ink)}
-#room-content .room__chips .room__item{padding:4px 10px;border:1px solid var(--room-rule);border-left-width:3px;border-radius:4px;background:var(--room-surface-sunk);text-decoration:none}
+#room-content .room__chips .room__item{padding:4px 10px;border:1px solid var(--room-rule);border-radius:4px;background:var(--room-surface-sunk);text-decoration:none}
 #room-content .room__chips a.room__item:hover{border-color:var(--room-link)}
 #room-content a.room__item .room__item-label{color:var(--room-link);text-decoration:underline}
 #room-content .room__item-kind{font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;color:var(--room-ink-soft)}
@@ -897,10 +958,10 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content.room--doc .room__shell--record>*{order:20;margin:0;min-width:0}
 #room-content.room--doc .room__shell--record>.room__topline{order:1;margin:0}
 #room-content.room--doc .room__shell--record>.room__head{order:2;max-width:none}
-#room-content.room--doc .room__shell--record>.room__notice{order:3;max-width:none;padding:8px 12px}
+#room-content.room--doc .room__shell--record>.room__notice{order:4;max-width:none;padding:8px 12px}
 #room-content.room--doc .room__shell--record>.room__notice h2{margin-bottom:2px}
 #room-content.room--doc .room__shell--record>.room__notice p+p{margin-top:4px}
-#room-content.room--doc .room__shell--record>.room__jump{order:4}
+#room-content.room--doc .room__shell--record>.room__jump{order:3}
 #room-content.room--doc .room__shell--record>.room__body{display:contents}
 #room-content.room--doc .room__shell--record .room__reader{order:5}
 #room-content.room--doc .room__shell--record>.room__header-meta{order:9}
@@ -916,9 +977,14 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content.room--doc .room__shell--record .room__more summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
 #room-content.room--doc .room__shell--record .room__more[open] .room__more-closed,#room-content.room--doc .room__shell--record .room__more:not([open]) .room__more-open{display:none}
 #room-content.room--doc .room__shell--record .room__jump{margin:0}
-#room-content.room--doc .room__shell--record .room__jump ul{flex-direction:row;flex-wrap:nowrap;gap:8px}
-#room-content.room--doc .room__shell--record .room__jump li{flex:1 1 0;min-width:0}
-#room-content.room--doc .room__shell--record .room__jump a{width:100%;justify-content:center;padding:8px 6px}
+#room-content.room--doc .room__shell--record .room__jump ul{flex-direction:row;flex-wrap:wrap;gap:8px}
+#room-content.room--doc .room__shell--record .room__jump li{flex:1 1 auto;min-width:0}
+#room-content.room--doc .room__shell--record .room__jump a{width:100%;justify-content:center;padding:8px 6px;overflow-wrap:normal;word-break:normal;hyphens:manual;white-space:nowrap}
+/* Largest text step: the tab row wraps whole words, never breaks inside one; the crumbs and the
+   theme pill share a wrapping row with a gap, so the pill drops below the breadcrumb, not onto the text-size control. */
+#room-content.room--doc .room__shell--record>.room__topline{flex-wrap:wrap;gap:8px 16px}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs{flex:1 1 14rem;min-width:0}
+#room-content.room--doc .room__shell--record>.room__topline .room__toggle{flex:0 0 auto;margin-inline-start:auto}
 #room-content.room--doc .room__shell--record .room__reader{padding:8px}
 #room-content.room--doc .room__shell--record .room__badge{font-size:.75rem;letter-spacing:.03em;padding:1px 5px}
 #room-content.room--doc .room__shell--record .room__titlerow{gap:4px 8px}
@@ -934,14 +1000,14 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__finder{background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-rule);border-radius:var(--room-radius);padding:16px 20px;margin-bottom:24px}
 #room-content .room__search{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px 16px;align-items:end}
 #room-content .room__search--server{margin-bottom:16px}
-#room-content .room__field{display:grid;gap:4px;min-width:0}
+#room-content .room__field{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;min-width:0}
 #room-content .room__field--q{grid-column:1/-1}
 #room-content .room__field select{width:100%}
 #room-content .room__jump summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:700;color:var(--room-page-link)}
 #room-content .room__jump details ul{margin-top:8px}
-#room-content .room__field label{font-size:.8rem;font-weight:700;letter-spacing:.04em;color:var(--room-ink-soft)}
+#room-content .room__field label{font-size:.85rem;font-weight:700;letter-spacing:.04em;color:var(--room-ink-soft)}
 #room-content .room__field input,#room-content .room__field select{min-height:44px;padding:8px 12px;border:1px solid var(--room-ink-soft);border-radius:8px;background:var(--room-surface);color:var(--room-ink);font:inherit;max-width:100%}
-#room-content .room__field--buttons{display:flex;gap:8px}
+#room-content .room__field--buttons{display:flex;flex-wrap:wrap;gap:8px}
 #room-content .room__count{margin-top:12px;font-size:.9rem;color:var(--room-ink-soft)}
 #room-content .room__more-filters{grid-column:1/-1}
 #room-content .room__more-filters>summary{display:inline-flex;align-items:center;gap:.35em;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-link)}
@@ -955,6 +1021,8 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__newest-list a{font-weight:700}
 #room-content .room__newest-meta{display:block;font-size:.9rem;color:var(--room-page-ink-soft)}
 #room-content .room__section{margin-bottom:40px;scroll-margin-top:16px}
+/* Lazy rendering: off-screen sections skip style and layout until near the viewport. Cards stay in the HTML. */
+#room-content .room__section{content-visibility:auto;contain-intrinsic-size:auto 640px}
 #room-content .room__section-h{font-size:1.4rem;color:var(--room-page-ink);padding-bottom:8px;border-bottom:1px solid var(--room-rule);margin-bottom:16px}
 #room-content .room__section-n{font-family:var(--room-font-body);font-size:.85rem;font-weight:600;color:var(--room-page-ink-soft);margin-left:.4em}
 #room-content .room__section-empty{color:var(--room-page-ink-soft)}
@@ -993,6 +1061,162 @@ line-height:1.6;padding:24px 16px 64px;outline:none}
 #room-content .room__tab[aria-selected="true"]:hover{border-bottom-color:var(--room-link)}
 @media (min-width:760px){#room-content .room__newest-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 28px}#room-content .room__newest--thumb{grid-template-columns:96px 1fr}#room-content .room__newest--thumb>.room__newest-img{width:96px}}
 #room-content .room__finder[data-room-compact] .room__field--buttons{grid-column:1/-1}
+@media (max-width:959px){#room-content .room__finder[data-room-compact] .room__field:has(>[data-room-sort]){grid-column:1/-1}}
+@media (min-width:960px){
+#room-content .room__finder[data-room-compact] .room__search{grid-template-columns:minmax(220px,1.4fr) repeat(2,minmax(105px,.7fr)) minmax(200px,1.2fr) auto}
+#room-content .room__finder[data-room-compact] .room__field--q{grid-column:1/-2;grid-row:1}
+#room-content .room__finder[data-room-compact] .room__field--buttons{grid-column:-2/-1;grid-row:1}
+#room-content .room__finder[data-room-compact] .room__field:has(>[data-room-facet="group"]){grid-column:auto}
+#room-content .room__finder[data-room-compact] .room__more-filters{grid-column:auto}
+#room-content .room__finder[data-room-compact] .room__more-filters[open]{grid-column:1/-1}
+}
+/* Attachments (2026-12-15): full width under the details, in columns, folded past ATTACHMENTS_FOLD_AT files
+   (view.py) so a record that carried hundreds does not run the page tens of thousands of px long. */
+#room-content .room__fold{margin-top:12px}
+#room-content .room__fold>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content .room__attach-list{list-style:none;margin:8px 0 0;padding:0}
+#room-content .room__attach-list>li{display:grid;gap:2px 24px;grid-template-columns:minmax(0,1fr);padding:10px 4px;border-top:1px solid var(--room-rule);overflow-wrap:anywhere}
+#room-content .room__attach-list>li[hidden]{display:none}
+@media (min-width:760px){#room-content .room__attach-list>li{grid-template-columns:minmax(0,1fr) minmax(0,16rem)}#room-content .room__attach-pages{grid-column:2;grid-row:1/span 2}#room-content .room__attach-list .room__note{grid-column:1}}
+#room-content .room__attach-list--long{max-height:34rem;overflow:auto}
+#room-content .room__attach-list--long:focus-visible{outline:3px solid var(--room-focus);outline-offset:2px}
+#room-content .room__attach-title{font-weight:600}
+#room-content .room__attach-pages a{display:inline-block;padding:4px 2px}
+#room-content .room__here{margin:0 0 8px;padding:10px 12px;border:1px solid var(--room-rule);background:var(--room-surface-sunk);color:var(--room-ink)}
+#room-content .room__attach-filter{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:8px 0}
+#room-content .room__attach-filter[hidden]{display:none}
+#room-content .room__attach-filter input,#room-content .room__attach-filter select{min-height:44px;margin-left:6px;padding:8px 10px;border:1px solid var(--room-ink-soft);border-radius:var(--room-radius);background:var(--room-surface);color:var(--room-ink);font:inherit;max-width:100%;box-sizing:border-box}
+@media (max-width:759px){#room-content.room--doc .room__shell--record .room__body>.room__attachments{order:6}}
+/* Share buttons, collection and record pages (moved from collections.css 2026-12-15). */
+#room-content .room__cshare{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#room-content .room__share-btn,#room-content a.room__share-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-rule);border-radius:var(--room-radius-pill);font-size:.85rem;font-weight:600;text-decoration:none;cursor:pointer}
+#room-content .room__share-btn--fb,#room-content a.room__share-btn--fb{color:var(--room-link)}
+#room-content .room__share-btn:hover,#room-content a.room__share-btn:hover{border-color:var(--room-accent);text-decoration:underline}
+#room-content .room__share-btn:focus-visible{outline:3px solid var(--room-focus);outline-offset:2px}
+#room-content .room__share-status{font-size:.85rem;color:var(--room-page-ink-soft)}
+/* Record share row: links, not a wall of buttons; 44px tap height kept. */
+#room-content .room__dshare{margin-top:6px;font-size:.85rem}
+#room-content .room__dshare>summary{width:max-content;list-style:none;cursor:pointer}
+#room-content .room__dshare>summary::-webkit-details-marker{display:none}
+#room-content .room__share-options{gap:0 4px}
+#room-content .room__share-options .room__share-btn,#room-content .room__share-options a.room__share-btn{min-height:44px;padding:0 6px;border:0;background:none;box-shadow:none;color:var(--room-link);font-weight:600;text-decoration:underline;text-underline-offset:.15em;font-size:.85rem;font-family:inherit;letter-spacing:0;text-transform:none}
+#room-content .room__notice-more>summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content .room__notice-lead{font-weight:700}
+#room-content .room__notice-more p{margin-top:6px}
+@media (max-width:759px){#room-content.room--doc .room__shell--record>.room__notice p{font-size:.88rem;line-height:1.45}}
+#room-content .room__chapter-note{margin:0 0 8px}
+#room-content .room__chapter-note a{display:inline-block;padding:10px 0;font-weight:700;color:var(--room-page-link)}
+/* The document up the page (owner, 2026-12-15): what sits above the reader on a record page is
+   kept to a few lines. The breadcrumb stops at the collection (the title is the heading right
+   under it); the summary shows one line and opens in place, and so does a long notice when the pack gives
+   it a line to keep in view (notice_leads), never otherwise; the reader's own heading stays
+   for screen readers. */
+#room-content.room.room--doc:has(.room__shell--record){padding-top:8px}
+#room-content.room.room--doc .room__shell.room__shell--record{padding-top:8px}
+#room-content.room--doc .room__shell--record>.room__topline{margin-bottom:8px;padding-bottom:4px}
+@media (min-width:760px){#room-content.room--doc .room__shell--record>.room__topline{flex-wrap:nowrap}}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:last-child:not(:first-child){display:none}
+#room-content.room--doc .room__shell--record .room__reader-h{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])){display:flex;align-items:center;gap:0 14px;padding:0 12px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])) h2{flex:none;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>p{display:none}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>.room__notice-lead{display:block;flex:1 1 0;min-width:0;margin:0}
+#room-content.room--doc .room__shell--record>.room__notice .room__notice-more{flex:none}
+@media (min-width:760px) and (max-width:959px){
+#room-content.room--doc .room__shell--record .room__title{font-size:1.5rem;line-height:1.25;letter-spacing:normal}
+#room-content.room--doc .room__shell--record .room__head{max-width:none;margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#room-content.room--doc .room__shell--record .room__more{display:block}
+#room-content.room--doc .room__shell--record .room__more summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer;font-weight:700;color:var(--room-page-link);text-decoration:underline;text-underline-offset:.15em}
+#room-content.room--doc .room__shell--record .room__more[open] .room__more-closed,#room-content.room--doc .room__shell--record .room__more:not([open]) .room__more-open{display:none}
+#room-content.room--doc .room__shell--record>.room__notice{max-width:none;margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__jump{margin-bottom:8px}
+}
+@media (min-width:960px){
+#room-content.room--doc .room__shell--record .room__title{font-size:1.5rem}
+#room-content.room--doc .room__shell--record .room__jump ul{gap:6px}
+#room-content.room--doc .room__shell--record .room__jump a{padding:8px 10px;font-size:.9rem;white-space:nowrap}
+#room-content.room--doc .room__shell--record .room__titlerow{margin-bottom:0}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{-webkit-line-clamp:1}
+#room-content.room--doc .room__shell--record .room__header-meta{margin:0 0 8px;padding:4px 12px;gap:0}
+#room-content.room--doc .room__shell--record .room__jump{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__head{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__notice{margin-bottom:8px}
+#room-content.room--doc .room__shell--record .room__reader{padding-top:8px}
+}
+@media (max-width:759px){
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:not(:nth-last-child(2)):not(:first-child:last-child){display:none}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2)::before{content:none}
+#room-content.room--doc .room__shell--record .room__head:has(.room__more:not([open])) .room__lede{flex:1 1 0;min-width:0;-webkit-line-clamp:2}
+#room-content.room--doc .room__shell--record .room__more{flex:none}
+}
+/* A wide window goes to the document (owner, 2026-12-16): from 1240px the reader runs past the text
+   column to 32px from each edge, up to 1800px. The header and the details keep the column's width. */
+@media (min-width:1240px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader{--room-reader-w:min(100vw - 64px,1800px);margin-inline:calc((100% - var(--room-reader-w))/2);padding-inline:12px}
+}
+/* The document up the page on a phone (owner, 2026-12-16): above it sit the way back to the collection,
+   the title, one row of links and the notice's line. The date and the summary open from one
+   link. The row is the summary's link and the jump links side by side: the head dissolves into
+   the shell, which wraps. A notice without a line of its own to keep is never shortened. */
+@media (max-width:759px){
+#room-content.room.room--doc .room__shell.room__shell--record{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 14px;padding-top:0}
+#room-content.room--doc .room__shell--record>*{flex:1 0 100%;max-width:100%}
+#room-content.room--doc .room__shell--record>.room__body>*{flex:1 0 100%}
+#room-content.room--doc .room__shell--record>.room__body>:not(.room__reader),#room-content.room--doc .room__shell--record>.room__header-meta{margin-top:8px}
+#room-content.room--doc .room__shell--record>.room__topline{margin-bottom:4px;padding-bottom:0;border:0}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:not(:nth-last-child(2)):not(:only-child){display:none}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2)::before{content:"\2039";margin:0 .35em 0 0}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs ol{flex-wrap:nowrap}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs li:nth-last-child(2){display:flex;align-items:center;min-height:44px}
+#room-content.room--doc .room__shell--record>.room__topline .room__crumbs a{font-size:.88rem;line-height:1.3}
+#room-content.room--doc .room__shell--record>.room__head{display:contents}
+#room-content.room--doc .room__shell--record>.room__head>*{order:2;flex:1 0 100%;max-width:100%}
+#room-content.room--doc .room__shell--record>.room__head>.room__titlerow{margin:0}
+#room-content.room--doc .room__shell--record>.room__head>.room__title,#room-content.room--doc .room__shell--record .room__title{font-size:1.2rem;line-height:1.25}
+#room-content.room--doc .room__shell--record>.room__head:has(.room__more:not([open]))>.room__released{display:none}
+#room-content.room--doc .room__shell--record>.room__head>.room__released{margin:4px 0 0}
+#room-content.room--doc .room__shell--record>.room__head:has(.room__more:not([open]))>.room__lede{display:none}
+#room-content.room--doc .room__shell--record>.room__head>.room__more{order:3;flex:0 0 auto;margin:0}
+#room-content.room--doc .room__shell--record>.room__jump{flex:1 1 0;min-width:min-content}
+#room-content.room--doc .room__shell--record>.room__jump ul{gap:0 14px;flex-wrap:wrap}
+#room-content.room--doc .room__shell--record>.room__jump li{flex:0 0 auto}
+#room-content.room--doc .room__shell--record>.room__jump li:has(a[href="#room-reader"]){display:none}
+#room-content.room--doc .room__shell--record>.room__jump a{width:auto;padding:0;border:0;background:none;box-shadow:none;font-size:.9rem;font-weight:700;text-decoration:underline;text-underline-offset:.15em;color:var(--room-page-link)}
+#room-content.room--doc .room__shell--record>.room__head>.room__more summary{font-size:.9rem}
+#room-content.room--doc .room__shell--record>.room__notice{margin:0 0 8px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])){gap:0 12px}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open]))>.room__notice-lead{line-height:1.35;padding:4px 0}
+#room-content.room--doc .room__shell--record>.room__notice--fold:has(.room__notice-more:not([open])) h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#room-content.room--doc .room__shell--record>.room__notice--fold .room__notice-more>summary{font-size:.88rem}
+#room-content.room--doc .room__shell--record .room__chapter-note{margin:0;font-size:.92rem;line-height:1.4}
+#room-content.room--doc .room__shell--record .room__chapter-note a{padding:4px 0}
+}
+/* One frame around the document, not three (every site since 2026-12-16; first in site A's theme). */
+/* phones: the reader runs edge to edge. It gives back the page's 16px side padding (room.css
+   #room-content), and the section and the engine's own frames (rr-reader-pdf.js: .rr-reader--mounted,
+   .rr-reader__stage) drop their side borders, corners and side padding, so the page image is as wide
+   as the phone instead of sitting in three nested boxes. The top and bottom rules stay to mark where
+   the document starts and ends; the controls and the read-aloud panel keep an inset, and their 44px. */
+@media (max-width:759px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader{margin-inline:-16px;padding:8px 0;border-inline:0;border-radius:0}
+#room-content.room--doc .room__shell--record .room__body>.room__reader>:not(.rr-reader){padding-inline:12px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader>.rr-reader{padding-inline:0;border-inline:0;border-radius:0}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__toolbar{padding-inline:8px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__status{padding-inline:12px}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__stage{padding:0;border-inline:0;border-radius:0}
+}
+/* desktop: single clean outer frame on .room__reader without nested inner borders */
+@media (min-width:760px){
+#room-content.room--doc .room__shell--record .room__body>.room__reader>.rr-reader{border:0;border-radius:0;padding:0;background:transparent}
+#room-content.room--doc .room__shell--record .room__body>.room__reader .rr-reader__stage{border:0;border-radius:0}
+}
+/* a video is never wider than the page or taller than the window */
+#room-content .room__video-player{display:block;width:auto;height:auto;max-width:100%;max-height:80vh;margin:0 auto 12px;background:#000}
+/* a record that is not a PDF says what it is: a symbol and a word, and the symbol alone where a page picture would be */
+#room-content .room__media{display:flex;align-items:center;gap:6px;margin:0 0 4px;font-size:.85rem;font-weight:700;color:var(--room-page-ink-soft)}
+#room-content .room__msvg{flex:none}
+#room-content .room__newest-symbol{display:flex;align-items:center;justify-content:center;min-height:72px;color:var(--room-ink-soft)}
 /* roomkit: the room's own header, navigation and footer.
    Every rule is scoped under body.room-plain and every color is a --room-* token (the pack's;
    css.theme_css puts them on the body too).
@@ -1010,11 +1234,10 @@ body.room-plain .room-chrome ul{margin:0;padding:0;list-style:none}
 body.room-plain .room-chrome p{margin:0}
 body.room-plain .room-chrome__bar{max-width:1232px;margin:0 auto;padding:12px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 24px}
 body.room-plain .room-chrome--head{border-bottom:1px solid var(--room-rule)}
-/* The site name never wraps (it is one line at every width); the tagline may. The brand cannot shrink
-   below the name, and the nav never shrinks, so its links never wrap into a second row: a nav too wide
-   for the row moves below instead, which pack.chrome.inline_from is measured to prevent. */
-body.room-plain .room-chrome__brand{display:flex;flex-direction:column;flex:1 1 10rem}
-body.room-plain .room-chrome__home{font-family:var(--room-font-display);font-size:1.25rem;font-weight:700;line-height:1.2;text-decoration:none;color:var(--room-page-ink);white-space:nowrap}
+/* The brand wraps when the reader doubles text size (200% zoom) on a narrow phone so it never overflows
+   horizontally, while staying on one line at normal text size across audit widths. */
+body.room-plain .room-chrome__brand{display:flex;flex-direction:column;flex:1 1 max-content;max-width:100%;min-width:0}
+body.room-plain .room-chrome__home{font-family:var(--room-font-display);font-size:1.25rem;font-weight:700;line-height:1.2;text-decoration:none;color:var(--room-page-ink);white-space:normal;overflow-wrap:break-word;max-width:100%}
 body.room-plain .room-chrome a.room-chrome__home{color:var(--room-page-ink)}
 body.room-plain .room-chrome__home:hover{text-decoration:underline}
 body.room-plain .room-chrome__tagline{font-size:.85rem;color:var(--room-page-ink-soft)}
@@ -1067,19 +1290,21 @@ body.room-plain .room-chrome__group ul a{color:var(--room-link)}
 #room-content .room__suggest{position:absolute;z-index:20;left:0;right:0;top:calc(100% + 4px);max-height:min(60vh,26rem);overflow-y:auto;padding:6px 0;background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-ink-soft);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18)}
 #room-content .room__suggest-group+.room__suggest-group{border-top:1px solid var(--room-rule);margin-top:4px;padding-top:4px}
 #room-content .room__suggest-h{padding:6px 14px 2px;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--room-ink-soft)}
-#room-content .room__suggest-opt{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .3em;min-height:44px;padding:10px 14px;cursor:pointer;color:var(--room-ink);overflow-wrap:anywhere;border-left:3px solid transparent}
+#room-content .room__suggest-opt{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 .3em;min-height:44px;padding:10px 14px;cursor:pointer;color:var(--room-ink);overflow-wrap:anywhere}
 #room-content .room__suggest-opt:hover{background:var(--room-surface-sunk)}
-#room-content .room__suggest-opt[aria-selected="true"]{background:var(--room-surface-sunk);border-left-color:var(--room-focus);outline:2px solid var(--room-focus);outline-offset:-2px}
+#room-content .room__suggest-opt[aria-selected="true"]{background:var(--room-surface-sunk);outline:2px solid var(--room-focus);outline-offset:-2px}
 #room-content .room__suggest-note{color:var(--room-ink-soft);font-size:.85rem}
 #room-content .room__results{margin-bottom:24px}
 #room-content .room__results-list{display:grid;gap:12px}
+/* while the first page of hits loads (room-search.js showResults) */
+#room-content .room__results[aria-busy="true"] .room__results-list:empty::before{content:"Loading results\2026";color:var(--room-ink-soft)}
 #room-content .room__result{background:var(--room-surface);color:var(--room-ink);border:1px solid var(--room-rule);border-radius:var(--room-radius);padding:16px;display:grid;gap:6px;overflow-wrap:anywhere}
 #room-content .room__result a{color:var(--room-link)}
 #room-content .room__result-title{font-family:var(--room-font-body);font-size:1.05rem;font-weight:700}
 #room-content .room__result-meta{font-size:.85rem;color:var(--room-ink-soft)}
 #room-content .room__result-excerpt,#room-content .room__result-pages{font-size:.92rem;color:var(--room-ink)}
 #room-content .room__result mark{background:var(--room-surface-sunk);color:var(--room-ink);font-weight:700;text-decoration:underline;text-decoration-color:var(--room-focus);text-underline-offset:.15em}
-#room-content .room__result-pages{display:grid;gap:4px;padding-left:12px;border-left:3px solid var(--room-rule)}
+#room-content .room__result-pages{display:grid;gap:4px;padding:8px 12px;border:1px solid var(--room-rule);border-radius:6px;background:var(--room-surface-sunk)}
 #room-content .room__result-pages a{font-weight:700}
 #room-content .room__result-page-ex{color:var(--room-ink-soft)}
 #room-content .room__result-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px;padding-top:8px;border-top:1px solid var(--room-rule)}
@@ -1095,9 +1320,40 @@ body.room-plain .room-chrome__group ul a{color:var(--room-link)}
 }
 #room-content[data-room-theme="dark"],body.room-plain:has(#room-content[data-room-theme="dark"]){--room-accent:#8ccfb4;--room-focus:#f0a277;--room-ink:#e1eae4;--room-ink-soft:#a6b6ad;--room-link:#8ccfb4;--room-on-accent:#0f1713;--room-page-bg:#0f1713;--room-page-ink:#e1eae4;--room-page-ink-soft:#a6b6ad;--room-page-link:#8ccfb4;--room-rule:#33443a;--room-surface:#16211b;--room-surface-sunk:#1c2922;}
 
-=== assets/room.e9fe4f1715fc.js ===
+=== assets/room.4fcefe3cce38.js ===
 (function () {
   "use strict";
+  var navGroups = Array.prototype.slice.call(document.querySelectorAll(".room-chrome__group > details"));
+  if (navGroups.length) {
+    var closeNavGroups = function (except) {
+      navGroups.forEach(function (other) {
+        if (other !== except && other.open) { other.open = false; }
+      });
+    };
+    navGroups.forEach(function (d) {
+      d.addEventListener("toggle", function () {
+        if (d.open) { closeNavGroups(d); }
+      });
+    });
+    document.addEventListener("click", function (e) {
+      var target = e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target;
+      if (!target || !target.closest || !target.closest(".room-chrome__group > details")) {
+        closeNavGroups(null);
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") { return; }
+      navGroups.forEach(function (d) {
+        if (!d.open) { return; }
+        var hadFocus = document.activeElement && d.contains(document.activeElement);
+        d.open = false;
+        if (hadFocus) {
+          var summary = d.querySelector("summary");
+          if (summary) { summary.focus(); }
+        }
+      });
+    });
+  }
   var root = document.getElementById("room-content");
   if (!root) { return; }
   var KEY = root.getAttribute("data-room-theme-key");
@@ -1415,6 +1671,108 @@ body.room-plain .room-chrome__group ul a{color:var(--room-link)}
   run(false);
 }());
 
+(function () {
+"use strict";
+  // Share buttons on collection and record pages (moved from room-collections.js 2026-12-15) (copy link / Web Share API; hidden without JS).
+  Array.prototype.slice.call(document.querySelectorAll("[data-room-share]")).forEach(function (btn) {
+    var mode = btn.getAttribute("data-share-mode") || "";
+    // "native": only where the device has a share sheet; "copy": always copies.
+    if (mode === "native" && !navigator.share) { return; }
+    btn.hidden = false;
+    var wrap = btn.closest(".room__cshare") || btn.parentElement;
+    var status = wrap ? wrap.querySelector("[data-room-share-status]") : null;
+    function announce(msg) {
+      if (status) { status.textContent = msg; }
+    }
+    function fallbackCopy(url, copied) {
+      var ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      announce(ok ? copied : "Copy link: " + url);
+    }
+    function copyText(url) {
+      var copied = btn.getAttribute("data-share-copied") || "Link copied";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          announce(copied);
+        }, function () {
+          fallbackCopy(url, copied);
+        });
+        return;
+      }
+      fallbackCopy(url, copied);
+    }
+    btn.addEventListener("click", function () {
+      var url = btn.getAttribute("data-share-url") || window.location.href;
+      var title = btn.getAttribute("data-share-title") || document.title;
+      if (mode !== "copy" && navigator.share) {
+        navigator.share({ title: title, url: url }).then(function () {
+          announce(btn.getAttribute("data-share-copied") || "Link copied");
+        }, function (err) {
+          if (err && err.name === "AbortError") { return; }
+          copyText(url);
+        });
+        return;
+      }
+      copyText(url);
+    });
+  });
+})();
+
+(function () {
+"use strict";
+  // Attachments under the reader: a filter for long lists, and a line naming what the page
+  // being read carried (the reader says which page it shows). The whole list is in the page
+  // without JS; this only narrows it.
+  var box = document.querySelector("[data-room-attachments]");
+  if (!box) { return; }
+  var rows = Array.prototype.slice.call(box.querySelectorAll("li[data-pages]"));
+  var filter = box.querySelector("[data-room-attach-filter]");
+  if (filter) {
+    var q = filter.querySelector("[data-room-attach-q]"), type = filter.querySelector("[data-room-attach-type]");
+    var count = filter.querySelector("[data-room-attach-count]");
+    var run = function () {
+      var want = q.value.trim().toLowerCase(), n = 0;
+      rows.forEach(function (li) {
+        var on = (!want || li.textContent.toLowerCase().indexOf(want) !== -1) && (!type.value || li.getAttribute("data-type") === type.value);
+        li.hidden = !on;
+        if (on) { n += 1; }
+      });
+      count.textContent = want || type.value ? n + " of " + rows.length + " shown" : "";
+    };
+    filter.hidden = false;
+    q.addEventListener("input", run); type.addEventListener("change", run);
+  }
+  var here = box.querySelector("[data-room-here]"), timer = null;
+  document.addEventListener("rr-reader:pagechange", function (e) {
+    var pages = (e.detail && e.detail.pages) || [];
+    window.clearTimeout(timer);
+    timer = window.setTimeout(function () {
+      while (here.firstChild) { here.removeChild(here.firstChild); }
+      var mine = rows.filter(function (li) {
+        var on = li.getAttribute("data-pages").split(" ");
+        return pages.some(function (p) { return on.indexOf(String(p)) !== -1; });
+      });
+      here.hidden = !mine.length;
+      if (!mine.length) { return; }
+      here.appendChild(document.createTextNode((pages.length > 1 ? "Published files attached to pages " + pages.join(" and ") : "Published files attached to page " + pages[0]) + ": "));
+      mine.forEach(function (li, i) {
+        var a = li.querySelector(".room__attach-title").cloneNode(true);
+        a.className = "";
+        if (i) { here.appendChild(document.createTextNode("; ")); }
+        here.appendChild(a);
+      });
+    }, 250);
+  });
+}());
+
 === assets/rr-config.0e88d121275c.js ===
 window.rrReaderConfig = {"docSearchUrl": "", "passageUrl": "", "pdfJsUrl": "/records/assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js", "pdfWorkerUrl": "/records/assets/vendor/pdfjs/pdf.worker.min.e738705f74c2.js"};
 
@@ -1455,13 +1813,11 @@ window.rrReaderConfig = {"docSearchUrl": "", "passageUrl": "", "pdfJsUrl": "/rec
 <meta property="og:site_name" content="Reading Room">
 <meta property="og:title" content="Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café">
 <meta property="og:url" content="https://example.test/reading-room/big-report/">
-<meta name="description" content="A  summary	with   odd
-whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
-<meta property="og:description" content="A  summary	with   odd
-whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
+<meta name="description" content="A summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
+<meta property="og:description" content="A summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
 <meta property="og:image" content="https://example.test/thumb/big.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1472,7 +1828,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -1485,8 +1841,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.">
 <p class="room__eyebrow"><span>Second Agency</span></p>
 <div class="room__titlerow"><h1 class="room__title">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</h1><span class="room__badge room__badge--third-party">Third-party record</span></div>
 <p class="room__released">Released June 2025</p>
-<p class="room__lede">A  summary	with   odd
-whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p>
+<p class="room__lede">A summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p>
 </header>
 <nav class="room__jump" aria-label="On this page"><ul>
 <li><a href="#room-reader">Document</a></li>
@@ -1496,7 +1851,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p>
 <div class="room__body">
 <section class="room__reader" id="room-reader" aria-labelledby="room-reader-h">
 <h2 id="room-reader-h" class="room__reader-h">Document</h2>
-  <div class="rr-reader" data-file-url="https://example.test/view/big-report.pdf" data-ext="pdf" data-mime="application/pdf" data-slug="big-report" data-title="Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café" data-poster="https://example.test/thumb/big.png" data-features="spread,lightbox,fullscreen">
+  <div class="rr-reader" data-file-url="https://example.test/view/big-report.pdf" data-ext="pdf" data-mime="application/pdf" data-slug="big-report" data-title="Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café" data-poster="https://example.test/thumb/big.png" data-downloads="[{&quot;label&quot;:&quot;PDF&quot;,&quot;url&quot;:&quot;/reading-room/big-report/file/?download=1&quot;,&quot;note&quot;:&quot;&quot;}]" data-features="spread,lightbox,fullscreen">
     <p class="rr-reader__status" data-reader-status role="status" aria-live="polite"></p>
     <div class="rr-reader__fallback" data-reader-fallback>
       <p class="rr-reader__fallback-links">
@@ -1558,10 +1913,9 @@ Three &amp; &lt;four&gt;</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
-<script src="/records/assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-pdf.3930bcfcf48b.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-cite.7b88f6a61cce.js"></script>
 </body>
@@ -1584,7 +1938,7 @@ Three &amp; &lt;four&gt;</p>
 <meta property="og:description" content="The contract.">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{"@type": "DigitalDocument", "name": "<\/script><script>alert(1)"}</script>
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1595,7 +1949,7 @@ Three &amp; &lt;four&gt;</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -1610,20 +1964,20 @@ Three &amp; &lt;four&gt;</p>
 <p class="room__released">Released January 31, 2026</p>
 <p class="room__lede">The contract.</p>
 </header>
-<aside class="room__notice" aria-labelledby="room-notice-h">
-<h2 id="room-notice-h">About the redactions</h2>
-<p>Kept as released.</p>
-<p class="room__notice-report">Write to us.</p>
-</aside>
 <nav class="room__jump" aria-label="On this page"><ul>
 <li><a href="#room-reader">Document</a></li>
 <li><a href="#room-details">Details</a></li>
 <li><a href="#room-cite">Cite</a></li>
 </ul></nav>
+<aside class="room__notice" aria-labelledby="room-notice-h">
+<h2 id="room-notice-h">About the redactions</h2>
+<p>Kept as released.</p>
+<p class="room__notice-report">Write to us.</p>
+</aside>
 <div class="room__body">
 <section class="room__reader" id="room-reader" aria-labelledby="room-reader-h">
 <h2 id="room-reader-h" class="room__reader-h">Document</h2>
-  <div class="rr-reader" data-file-url="/reading-room/camera-contract/file/?v=aaaaaaaaaaaa" data-ext="pdf" data-mime="application/pdf" data-slug="camera-contract" data-title="Camera Contract" data-pages-url="/records/camera-contract/pages.4e1c9402b0b9.json" data-features="spread,search,lightbox,fullscreen">
+  <div class="rr-reader" data-file-url="/reading-room/camera-contract/file/?v=aaaaaaaaaaaa" data-ext="pdf" data-mime="application/pdf" data-slug="camera-contract" data-title="Camera Contract" data-pages-url="/records/camera-contract/pages.4e1c9402b0b9.json" data-downloads="[{&quot;label&quot;:&quot;PDF&quot;,&quot;url&quot;:&quot;/reading-room/camera-contract/file/?download=1&quot;,&quot;note&quot;:&quot;1 KB&quot;},{&quot;label&quot;:&quot;Copy at the Internet Archive&quot;,&quot;url&quot;:&quot;https://archive.org/details/x&quot;,&quot;external&quot;:true}]" data-features="spread,search,lightbox,fullscreen">
     <p class="rr-reader__status" data-reader-status role="status" aria-live="polite"></p>
     <div class="rr-reader__fallback" data-reader-fallback>
       <p class="rr-reader__fallback-links">
@@ -1693,10 +2047,9 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
-<script src="/records/assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-pdf.3930bcfcf48b.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-cite.7b88f6a61cce.js"></script>
 </body>
@@ -1719,7 +2072,7 @@ Line two</p>
 <meta property="og:title" content="Data Dump">
 <meta property="og:url" content="https://example.test/reading-room/data-dump/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1730,7 +2083,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -1790,7 +2143,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-cite.7b88f6a61cce.js"></script>
 </body>
 </html>
@@ -1809,7 +2162,7 @@ Line two</p>
 <meta property="og:title" content="Filler 0">
 <meta property="og:url" content="https://example.test/reading-room/filler-0/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1820,7 +2173,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -1883,7 +2236,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -1905,7 +2258,7 @@ Line two</p>
 <meta property="og:title" content="Filler 1">
 <meta property="og:url" content="https://example.test/reading-room/filler-1/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -1916,7 +2269,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -1979,7 +2332,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2001,7 +2354,7 @@ Line two</p>
 <meta property="og:title" content="Filler 2">
 <meta property="og:url" content="https://example.test/reading-room/filler-2/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2012,7 +2365,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2075,7 +2428,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2097,7 +2450,7 @@ Line two</p>
 <meta property="og:title" content="Filler 3">
 <meta property="og:url" content="https://example.test/reading-room/filler-3/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2108,7 +2461,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2171,7 +2524,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2193,7 +2546,7 @@ Line two</p>
 <meta property="og:title" content="Filler 4">
 <meta property="og:url" content="https://example.test/reading-room/filler-4/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2204,7 +2557,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2267,7 +2620,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2289,7 +2642,7 @@ Line two</p>
 <meta property="og:title" content="Filler 5">
 <meta property="og:url" content="https://example.test/reading-room/filler-5/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2300,7 +2653,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2363,7 +2716,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2385,7 +2738,7 @@ Line two</p>
 <meta property="og:title" content="Filler 6">
 <meta property="og:url" content="https://example.test/reading-room/filler-6/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2396,7 +2749,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2459,7 +2812,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2481,7 +2834,7 @@ Line two</p>
 <meta property="og:title" content="Filler 7">
 <meta property="og:url" content="https://example.test/reading-room/filler-7/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2492,7 +2845,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2555,7 +2908,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2577,7 +2930,7 @@ Line two</p>
 <meta property="og:title" content="Filler 8">
 <meta property="og:url" content="https://example.test/reading-room/filler-8/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2588,7 +2941,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2651,7 +3004,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2673,7 +3026,7 @@ Line two</p>
 <meta property="og:title" content="Filler 9">
 <meta property="og:url" content="https://example.test/reading-room/filler-9/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2684,7 +3037,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2747,7 +3100,7 @@ Line two</p>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>
@@ -2771,7 +3124,7 @@ Line two</p>
 <meta name="description" content="Browse.">
 <meta property="og:description" content="Browse.">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2782,7 +3135,7 @@ Line two</p>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2820,12 +3173,11 @@ Line two</p>
 <div class="room__groups room__groups--cards">
 <section class="room__section" id="test-agency" aria-labelledby="test-agency-h" data-room-section>
 <h2 id="test-agency-h" class="room__section-h">Test Agency <span class="room__section-n"><span class="room__sr">(</span>2<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="camera contract the contract. test agency test agency january 31, 2026 contract 12 pages 2026" data-room-group="Test Agency" data-room-f-year="2026"><a class="room__thumb" href="/records/camera-contract/" tabindex="-1" aria-hidden="true"><img src="https://example.test/t.png" alt="" loading="lazy" decoding="async" width="116" height="150"></a><div class="room__card-body"><p class="room__card-date"><time datetime="2026-01-31">January 31, 2026</time></p><h3 class="room__card-title"><a href="/records/camera-contract/">Camera Contract</a></h3><p class="room__card-meta">Contract &middot; 12 pages</p><p class="room__card-summary">The contract.</p></div></li><li class="room__card" data-room-text="site photo test agency 2024" data-room-group="Test Agency" data-room-f-year="2024"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/site-photo/">Site Photo</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="camera contract the contract. test agency test agency january 31, 2026 contract 12 pages 2026" data-room-group="Test Agency" data-room-f-year="2026"><a class="room__thumb" href="/records/camera-contract/" tabindex="-1" aria-hidden="true"><img src="https://example.test/t.png" alt="" loading="lazy" decoding="async" width="116" height="150"></a><div class="room__card-body"><p class="room__card-date"><time datetime="2026-01-31">January 31, 2026</time></p><h3 class="room__card-title"><a href="/records/camera-contract/">Camera Contract</a></h3><p class="room__card-meta">Contract &middot; 12 pages</p><p class="room__card-summary">The contract.</p></div></li><li class="room__card" data-room-text="site photo test agency 2024" data-room-group="Test Agency" data-room-f-year="2024"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/site-photo/">Site Photo</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="second-agency" aria-labelledby="second-agency-h" data-room-section>
 <h2 id="second-agency-h" class="room__section-h">Second Agency <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="big report: “quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café a summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;. o&#x27;brien &amp; sons second agency june 2025 report 2025" data-room-group="Second Agency" data-room-f-year="2025"><div class="room__card-body"><p class="room__card-date"><time datetime="2025-06">June 2025</time></p><h3 class="room__card-title"><a href="/records/big-report/">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</a></h3><p class="room__card-meta">Report</p><p class="room__card-summary">A  summary	with   odd
-whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="big report: “quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café a summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;. o&#x27;brien &amp; sons second agency june 2025 report 2025" data-room-group="Second Agency" data-room-f-year="2025"><div class="room__card-body"><p class="room__card-date"><time datetime="2025-06">June 2025</time></p><h3 class="room__card-title"><a href="/records/big-report/">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</a></h3><p class="room__card-meta">Report</p><p class="room__card-summary">A summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 </section>
 <section class="room__section" id="empty-agency" aria-labelledby="empty-agency-h" data-room-section>
 <h2 id="empty-agency-h" class="room__section-h">Empty Agency <span class="room__section-n"><span class="room__sr">(</span>0<span class="room__sr">)</span></span></h2>
@@ -2833,51 +3185,51 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 </section>
 <section class="room__section" id="other-records" aria-labelledby="other-records-h" data-room-section>
 <h2 id="other-records-h" class="room__section-h">Other records <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="data dump" data-room-group=""><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/data-dump/">Data Dump</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="data dump" data-room-group=""><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14.5h18M9 4v16M15 4v16"/></svg>Data table</p><h3 class="room__card-title"><a href="/records/data-dump/">Data Dump</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="third-agency" aria-labelledby="third-agency-h" data-room-section>
 <h2 id="third-agency-h" class="room__section-h">Third Agency <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="memo plain text memo. third agency undated" data-room-group="Third Agency" data-room-f-year=""><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/memo-text/">Memo</a></h3><p class="room__card-summary">Plain text memo.</p></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="memo plain text memo. third agency undated" data-room-group="Third Agency" data-room-f-year=""><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 3h9l4 4v14H6zM9 9h6M9 13h7M9 17h7"/></svg>Text document</p><h3 class="room__card-title"><a href="/records/memo-text/">Memo</a></h3><p class="room__card-summary">Plain text memo.</p></div></li></ul>
 </section>
 <section class="room__section" id="group-0" aria-labelledby="group-0-h" data-room-section>
 <h2 id="group-0-h" class="room__section-h">Group 0 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 0 group 0 2010" data-room-group="Group 0" data-room-f-year="2010"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-0/">Filler 0</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 0 group 0 2010" data-room-group="Group 0" data-room-f-year="2010"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-0/">Filler 0</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-1" aria-labelledby="group-1-h" data-room-section>
 <h2 id="group-1-h" class="room__section-h">Group 1 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 1 group 1 2011" data-room-group="Group 1" data-room-f-year="2011"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-1/">Filler 1</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 1 group 1 2011" data-room-group="Group 1" data-room-f-year="2011"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-1/">Filler 1</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-2" aria-labelledby="group-2-h" data-room-section>
 <h2 id="group-2-h" class="room__section-h">Group 2 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 2 group 2 2012" data-room-group="Group 2" data-room-f-year="2012"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-2/">Filler 2</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 2 group 2 2012" data-room-group="Group 2" data-room-f-year="2012"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-2/">Filler 2</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-3" aria-labelledby="group-3-h" data-room-section>
 <h2 id="group-3-h" class="room__section-h">Group 3 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 3 group 3 2013" data-room-group="Group 3" data-room-f-year="2013"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-3/">Filler 3</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 3 group 3 2013" data-room-group="Group 3" data-room-f-year="2013"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-3/">Filler 3</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-4" aria-labelledby="group-4-h" data-room-section>
 <h2 id="group-4-h" class="room__section-h">Group 4 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 4 group 4 2014" data-room-group="Group 4" data-room-f-year="2014"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-4/">Filler 4</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 4 group 4 2014" data-room-group="Group 4" data-room-f-year="2014"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-4/">Filler 4</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-5" aria-labelledby="group-5-h" data-room-section>
 <h2 id="group-5-h" class="room__section-h">Group 5 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 5 group 5 2015" data-room-group="Group 5" data-room-f-year="2015"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-5/">Filler 5</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 5 group 5 2015" data-room-group="Group 5" data-room-f-year="2015"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-5/">Filler 5</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-6" aria-labelledby="group-6-h" data-room-section>
 <h2 id="group-6-h" class="room__section-h">Group 6 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 6 group 6 2016" data-room-group="Group 6" data-room-f-year="2016"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-6/">Filler 6</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 6 group 6 2016" data-room-group="Group 6" data-room-f-year="2016"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-6/">Filler 6</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-7" aria-labelledby="group-7-h" data-room-section>
 <h2 id="group-7-h" class="room__section-h">Group 7 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 7 group 7 2017" data-room-group="Group 7" data-room-f-year="2017"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-7/">Filler 7</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 7 group 7 2017" data-room-group="Group 7" data-room-f-year="2017"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-7/">Filler 7</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-8" aria-labelledby="group-8-h" data-room-section>
 <h2 id="group-8-h" class="room__section-h">Group 8 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 8 group 8 2018" data-room-group="Group 8" data-room-f-year="2018"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-8/">Filler 8</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 8 group 8 2018" data-room-group="Group 8" data-room-f-year="2018"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-8/">Filler 8</a></h3></div></li></ul>
 </section>
 <section class="room__section" id="group-9" aria-labelledby="group-9-h" data-room-section>
 <h2 id="group-9-h" class="room__section-h">Group 9 <span class="room__section-n"><span class="room__sr">(</span>1<span class="room__sr">)</span></span></h2>
-<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 9 group 9 2019" data-room-group="Group 9" data-room-f-year="2019"><div class="room__card-body"><p class="room__card-date">Date pending</p><h3 class="room__card-title"><a href="/records/filler-9/">Filler 9</a></h3></div></li></ul>
+<ul class="room__cards room__cards--cards"><li class="room__card" data-room-text="filler 9 group 9 2019" data-room-group="Group 9" data-room-f-year="2019"><div class="room__card-body"><p class="room__card-date">Date pending</p><p class="room__media"><svg class="room__msvg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 18l5-5 3 3 4-5 5 6"/></svg>Image</p><h3 class="room__card-title"><a href="/records/filler-9/">Filler 9</a></h3></div></li></ul>
 </section>
 </div>
 <p class="room__empty" data-room-empty hidden>No records match. Try fewer words, or clear the filters.</p>
@@ -2896,8 +3248,8 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
-<script src="/records/assets/room-search.00dacac49c67.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
+<script src="/records/assets/room-search.9b87356ca0d5.js"></script>
 </body>
 </html>
 
@@ -2917,7 +3269,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <meta name="description" content="Plain text memo.">
 <meta property="og:description" content="Plain text memo.">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -2928,7 +3280,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -2992,7 +3344,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-text.83792d749e4d.js"></script>
@@ -3005,7 +3357,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 
 === pagefind/input.json ===
 {
-"big-report/index.html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main data-pagefind-body><h1>Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</h1><p>A  summary\twith   odd\nwhitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p><p>O&#x27;Brien &amp; Sons, &quot;Big Report&quot; (2025). https://example.test/reading-room/big-report/</p><p>O&#x27;Brien &amp; Sons</p><p>Second Agency</p><p>One\n\nThree &amp; &lt;four&gt;</p><div data-pagefind-ignore><span data-pagefind-meta=\"title\">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</span><span data-pagefind-filter=\"group\">Second Agency</span><span data-pagefind-filter=\"year\">2025</span><span data-pagefind-sort=\"date\">2025-06</span></div></main></body></html>\n",
+"big-report/index.html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main data-pagefind-body><h1>Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</h1><p>A summary with odd whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p><p>O&#x27;Brien &amp; Sons, &quot;Big Report&quot; (2025). https://example.test/reading-room/big-report/</p><p>O&#x27;Brien &amp; Sons</p><p>Second Agency</p><p>One\n\nThree &amp; &lt;four&gt;</p><div data-pagefind-ignore><span data-pagefind-meta=\"title\">Big Report: “Quoted” &amp; &lt;b&gt;bold&lt;/b&gt; café</span><span data-pagefind-filter=\"group\">Second Agency</span><span data-pagefind-filter=\"year\">2025</span><span data-pagefind-sort=\"date\">2025-06</span></div></main></body></html>\n",
 "camera-contract/index.html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main data-pagefind-body><h1>Camera Contract</h1><p>The contract.</p><p>Test Agency, Camera Contract (2026). https://example.test/reading-room/camera-contract/</p><p>Test Agency</p><p>Test Agency</p><p>Line one\nLine two</p><h2 id=\"page-1\">Page 1</h2><p>Page one</p><h2 id=\"page-2\">Page 2</h2><p>Page two</p><div data-pagefind-ignore><span data-pagefind-meta=\"title\">Camera Contract</span><span data-pagefind-filter=\"group\">Test Agency</span><span data-pagefind-filter=\"year\">2026</span><span data-pagefind-sort=\"date\">2026-01-31</span></div></main></body></html>\n",
 "data-dump/index.html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main data-pagefind-body><h1>Data Dump</h1><p>Data Dump.</p><div data-pagefind-ignore><span data-pagefind-meta=\"title\">Data Dump</span></div></main></body></html>\n",
 "filler-0/index.html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main data-pagefind-body><h1>Filler 0</h1><p>Test Agency, Site Photo.</p><p>Group 0</p><div data-pagefind-ignore><span data-pagefind-meta=\"title\">Filler 0</span><span data-pagefind-filter=\"group\">Group 0</span><span data-pagefind-filter=\"year\">2010</span></div></main></body></html>\n",
@@ -3025,9 +3377,9 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 === room.lock.json ===
 {
  "assets": {
-  "assets/room-search.js": "assets/room-search.00dacac49c67.js",
-  "assets/room.css": "assets/room.9186c403f7d5.css",
-  "assets/room.js": "assets/room.e9fe4f1715fc.js",
+  "assets/room-search.js": "assets/room-search.9b87356ca0d5.js",
+  "assets/room.css": "assets/room.225ba1f1a098.css",
+  "assets/room.js": "assets/room.4fcefe3cce38.js",
   "assets/rr-config.js": "assets/rr-config.0e88d121275c.js",
   "assets/vendor/pdfjs/pdf.min.js": "assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js",
   "assets/vendor/pdfjs/pdf.worker.min.js": "assets/vendor/pdfjs/pdf.worker.min.e738705f74c2.js",
@@ -3042,10 +3394,10 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
  "documents": 15,
  "engine": "0.0.0-golden",
  "files": {
-  "404.html": "648c1888723654a7e9bd42599704aa5da6769863174d667a04035afb2ada67df",
-  "assets/room-search.00dacac49c67.js": "00dacac49c6720baeedc6bfa4f53bcd652c33b671e68af093b0cdf5fa6b8bfda",
-  "assets/room.9186c403f7d5.css": "9186c403f7d53fd60703ea7181b0f30d0c3ba859083d2f232fa60b7b2ed079ba",
-  "assets/room.e9fe4f1715fc.js": "e9fe4f1715fc3b7749078cf2d563464b3f9e744301f3b92b680d890850e91b48",
+  "404.html": "0b7e6bc78f2b1848c31eac638f8d87838ee8846f0021b25713707c95c38067f8",
+  "assets/room-search.9b87356ca0d5.js": "9b87356ca0d564f3b7b8b54c67ad12367cab023f1dadee912ad7da1e63bdf9b1",
+  "assets/room.225ba1f1a098.css": "225ba1f1a0982334473cdaaab7ae8376b31b754125487322c5dab0e5bd1c5e65",
+  "assets/room.4fcefe3cce38.js": "4fcefe3cce380866d651165a1b983a9dace5ce3b3f917ea9a458ce0893f06be9",
   "assets/rr-config.0e88d121275c.js": "0e88d121275c2ac28787351ba7b22279a5fb81d434c8833a5cdde47873f9c388",
   "assets/vendor/pdfjs/pdf.min.1a12e2ef3e98.js": "1a12e2ef3e989e0b5d86cbf5cb4f66f95f3bfeecd532a71f8da22ef8de46d824",
   "assets/vendor/pdfjs/pdf.worker.min.e738705f74c2.js": "e738705f74c22ec75eee1f7d8e6624c62966318aa98c9407bcc05f9b472b8aa1",
@@ -3055,25 +3407,25 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
   "assets/vendor/rr-reader/modules/rr-reader-pdf.3930bcfcf48b.js": "3930bcfcf48be14c49f9f13a1461e2c9c94dadd652ec33578dfbad7403aae564",
   "assets/vendor/rr-reader/modules/rr-reader-text.83792d749e4d.js": "83792d749e4da7e8689c24e28f6b30b6a66e5992f10e8363db80f6c1ebb65139",
   "assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js": "6cd02f3098f69c3aa84eb84835199edce2e35c9e200a2b7152b6845e6afd5dec",
-  "big-report/index.html": "b3344d1bccc5477922cea0fb633352f17caeca5eb61d7df0e1fb2c876af650d6",
-  "camera-contract/index.html": "423b4b5f6f26bc54a56ec88a27c41febb0cf541908996565ba1bf19dfef9089d",
+  "big-report/index.html": "72f05d3c78a06986bad2d08d23cc3cdcd0d1212f3bd1bee2e8cf9492db58cd86",
+  "camera-contract/index.html": "cae6d71dd17d8a937aca25ecce252199d7b78eb48ae6a5dd74d061cea2d6294f",
   "camera-contract/pages.4e1c9402b0b9.json": "4e1c9402b0b9813c3bcdc9033a1df0c9a0dfdbf867f266a2e6513c81b9f5c910",
-  "data-dump/index.html": "563eb380ac2494c17284f9f03e45045326dd66562d03cda6a5f06677c9d79dbe",
-  "filler-0/index.html": "746fe0eb03ba2a1c589ebdd05b275f517819cb5a6b749ac6a054db6a48140d56",
-  "filler-1/index.html": "2a3070f2ae5537f60f2e6a6a17ac6a0d3117ffa0c721b174662155a0aca2664a",
-  "filler-2/index.html": "6791fe290ea006351397a2ae54a8b9bd757607cd493fecac0c425c7229df8a3c",
-  "filler-3/index.html": "fb93e9145d801866d998bcef0f50502541ec140aaf97f57ea1517f2dc128449a",
-  "filler-4/index.html": "58be964e09e3e8954821a337c477d546cc245f0976d43d6f75e82cf5f2379ddf",
-  "filler-5/index.html": "d2d9ea0485a72d9ed4347cfd37bbe3b472e71672f7457ae67b8b645c6cc496aa",
-  "filler-6/index.html": "bba2828afd3df223b841499ebf367169e21fd6dc8e4d64232bb3c78727ec07c9",
-  "filler-7/index.html": "349e8ebe97afe2e73ffd56674741e9bde84b4292924df5967b30a71f28b2483a",
-  "filler-8/index.html": "11ed1fd05124a0c9203adc398db02f8ccf1b41811d0c905f932d886f0fcdccf4",
-  "filler-9/index.html": "39d8ef4032cbe6ff193c9e259f28002e80acd370f2cbfbd9e660f841d60388ae",
-  "index.html": "028cb847d73a92287c7451f2bdc24a141aff0c72ab86a0d45a0fca687d399915",
-  "memo-text/index.html": "db5b3aeb8bca82b5d1139e03272563b06b5078559c3567b4c987be20da27f56d",
+  "data-dump/index.html": "cb20929ab274a372a6c95f2c3f47be1eed42526c3f8353fc68f10bce723f18f4",
+  "filler-0/index.html": "89b9591bc24f50aba22aa853663dc3224496c44d0684975dac40cbe23e839c09",
+  "filler-1/index.html": "5b0b01c7e2fce5daaf60698690525025fa14dfd7bd9d208f039cbf89c680ac8e",
+  "filler-2/index.html": "f7e845f1daf7f75963e5ed6105e7af3ae37a679cf8f043de8464a5eb0812e5fa",
+  "filler-3/index.html": "1da86335a7968f0c3fefef9d7702c64843bf80c394b3cae245ca3c21ac0f4754",
+  "filler-4/index.html": "680de0a1ae90afa7a2b148044401d591f45de185f6c4dbe4ee3ba4534a7236ef",
+  "filler-5/index.html": "f2e131596b40d60069a3b2f153b974ff0db246ab0f61760eabf27f109a103b36",
+  "filler-6/index.html": "75fd972a85b9e7ecfffb6ed77fe2feb577b4dc53c90678ee45000acd18db80df",
+  "filler-7/index.html": "c5621e36b0c3f49f3205306279cc8d0d08c509798a54c4228f409d3032c3f53e",
+  "filler-8/index.html": "b8787a56afbf44bda74cfbdd0725b884a0d7b263df8d31a8519e6a37af0ffe97",
+  "filler-9/index.html": "f5693561c2607a4bd4e201643985cf5fe2061ddc44a7ad1ff8072378c176a983",
+  "index.html": "be8175c1b9e25df58b7eb051f2c3750627083a1ed14f2599003631d5396a9208",
+  "memo-text/index.html": "f37dbf6cf6548ad12eb1bfed106395b68be666c3f2c2509b809584cb7bdf4220",
   "memo-text/pages.6ee2eec3ca16.json": "6ee2eec3ca16b0f67083cc94ad9910fc1ad14a6c4b20766e631f59fc0b596ee0",
-  "pagefind/input.json": "13b6efa85fbf10032c2f585f232c233a62e9f5ff776adac1034d0d819b40ead8",
-  "site-photo/index.html": "0912fbf92db0faea864e81a38b55e20eadb11933103a5a40a40de926d3fc82aa",
+  "pagefind/input.json": "5830524b896dd0ac5f1c59bc4fbbd25b926a14f33e8a66c5d09461bdcc3ed304",
+  "site-photo/index.html": "f0d9faf50ceceba6c6e484d02e7cc5fece4db44ebb363056a803e226269fd582",
   "sitemap.xml": "33d942e2c18472add89d0bee341eff5ed9b9f278587792ef1418f4f3edce0bd1"
  },
  "mount": "/records/",
@@ -3082,7 +3434,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
  "roomkit": "0.3.0",
  "schema": "1.0",
  "search": {
-  "input": "b145512daf33edc643d5011a64c24c715d1f537b0f6cabda3a818c095f41848d",
+  "input": "b28bde807129c9d1e335718086b73749f697e2cb713c29b9cb8c2d60eae5244e",
   "pagefind": "stand-in"
  },
  "server_config": {
@@ -3104,7 +3456,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <meta property="og:title" content="Site Photo">
 <meta property="og:url" content="https://example.test/reading-room/site-photo/">
 <meta name="twitter:card" content="summary">
-<link rel="stylesheet" href="/records/assets/room.9186c403f7d5.css">
+<link rel="stylesheet" href="/records/assets/room.225ba1f1a098.css">
 </head>
 <body class="room-plain">
 <a class="room__skip" href="#room-content">Skip to the records</a>
@@ -3115,7 +3467,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <details class="room-chrome__menu"><summary class="room-chrome__menu-label">Menu</summary>
 <ul class="room-chrome__links">
 <li><a href="https://example.org/records/" aria-current="page">Records</a></li>
-<li class="room-chrome__group"><details><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
+<li class="room-chrome__group"><details name="room-chrome-nav"><summary>About</summary><ul><li><a href="https://example.org/about/">The office</a></li><li><a href="https://example.org/requests/">Ask for a record</a></li></ul></details></li>
 </ul>
 </details>
 </nav>
@@ -3178,7 +3530,7 @@ whitespace &amp; &lt;tags&gt; and &quot;quotes&quot;.</p></div></li></ul>
 <p class="room-chrome__text">Riverbend is not a real place. This pack shows what a pack can set.</p>
 </div>
 </footer>
-<script src="/records/assets/room.e9fe4f1715fc.js"></script>
+<script src="/records/assets/room.4fcefe3cce38.js"></script>
 <script src="/records/assets/rr-config.0e88d121275c.js"></script>
 <script src="/records/assets/vendor/rr-reader/rr-reader.6cd02f3098f6.js"></script>
 <script src="/records/assets/vendor/rr-reader/modules/rr-reader-image.75f822f44d86.js"></script>

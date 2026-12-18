@@ -1,5 +1,36 @@
 (function () {
   "use strict";
+  var navGroups = Array.prototype.slice.call(document.querySelectorAll(".room-chrome__group > details"));
+  if (navGroups.length) {
+    var closeNavGroups = function (except) {
+      navGroups.forEach(function (other) {
+        if (other !== except && other.open) { other.open = false; }
+      });
+    };
+    navGroups.forEach(function (d) {
+      d.addEventListener("toggle", function () {
+        if (d.open) { closeNavGroups(d); }
+      });
+    });
+    document.addEventListener("click", function (e) {
+      var target = e.target && e.target.nodeType === 3 ? e.target.parentNode : e.target;
+      if (!target || !target.closest || !target.closest(".room-chrome__group > details")) {
+        closeNavGroups(null);
+      }
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") { return; }
+      navGroups.forEach(function (d) {
+        if (!d.open) { return; }
+        var hadFocus = document.activeElement && d.contains(document.activeElement);
+        d.open = false;
+        if (hadFocus) {
+          var summary = d.querySelector("summary");
+          if (summary) { summary.focus(); }
+        }
+      });
+    });
+  }
   var root = document.getElementById("room-content");
   if (!root) { return; }
   var KEY = root.getAttribute("data-room-theme-key");
@@ -315,4 +346,106 @@
   form.addEventListener("submit", function (e) { e.preventDefault(); run(true); });
   form.addEventListener("reset", function () { window.setTimeout(function () { run(true); q.focus(); }, 0); });
   run(false);
+}());
+
+(function () {
+"use strict";
+  // Share buttons on collection and record pages (moved from room-collections.js 2026-12-15) (copy link / Web Share API; hidden without JS).
+  Array.prototype.slice.call(document.querySelectorAll("[data-room-share]")).forEach(function (btn) {
+    var mode = btn.getAttribute("data-share-mode") || "";
+    // "native": only where the device has a share sheet; "copy": always copies.
+    if (mode === "native" && !navigator.share) { return; }
+    btn.hidden = false;
+    var wrap = btn.closest(".room__cshare") || btn.parentElement;
+    var status = wrap ? wrap.querySelector("[data-room-share-status]") : null;
+    function announce(msg) {
+      if (status) { status.textContent = msg; }
+    }
+    function fallbackCopy(url, copied) {
+      var ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      announce(ok ? copied : "Copy link: " + url);
+    }
+    function copyText(url) {
+      var copied = btn.getAttribute("data-share-copied") || "Link copied";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          announce(copied);
+        }, function () {
+          fallbackCopy(url, copied);
+        });
+        return;
+      }
+      fallbackCopy(url, copied);
+    }
+    btn.addEventListener("click", function () {
+      var url = btn.getAttribute("data-share-url") || window.location.href;
+      var title = btn.getAttribute("data-share-title") || document.title;
+      if (mode !== "copy" && navigator.share) {
+        navigator.share({ title: title, url: url }).then(function () {
+          announce(btn.getAttribute("data-share-copied") || "Link copied");
+        }, function (err) {
+          if (err && err.name === "AbortError") { return; }
+          copyText(url);
+        });
+        return;
+      }
+      copyText(url);
+    });
+  });
+})();
+
+(function () {
+"use strict";
+  // Attachments under the reader: a filter for long lists, and a line naming what the page
+  // being read carried (the reader says which page it shows). The whole list is in the page
+  // without JS; this only narrows it.
+  var box = document.querySelector("[data-room-attachments]");
+  if (!box) { return; }
+  var rows = Array.prototype.slice.call(box.querySelectorAll("li[data-pages]"));
+  var filter = box.querySelector("[data-room-attach-filter]");
+  if (filter) {
+    var q = filter.querySelector("[data-room-attach-q]"), type = filter.querySelector("[data-room-attach-type]");
+    var count = filter.querySelector("[data-room-attach-count]");
+    var run = function () {
+      var want = q.value.trim().toLowerCase(), n = 0;
+      rows.forEach(function (li) {
+        var on = (!want || li.textContent.toLowerCase().indexOf(want) !== -1) && (!type.value || li.getAttribute("data-type") === type.value);
+        li.hidden = !on;
+        if (on) { n += 1; }
+      });
+      count.textContent = want || type.value ? n + " of " + rows.length + " shown" : "";
+    };
+    filter.hidden = false;
+    q.addEventListener("input", run); type.addEventListener("change", run);
+  }
+  var here = box.querySelector("[data-room-here]"), timer = null;
+  document.addEventListener("rr-reader:pagechange", function (e) {
+    var pages = (e.detail && e.detail.pages) || [];
+    window.clearTimeout(timer);
+    timer = window.setTimeout(function () {
+      while (here.firstChild) { here.removeChild(here.firstChild); }
+      var mine = rows.filter(function (li) {
+        var on = li.getAttribute("data-pages").split(" ");
+        return pages.some(function (p) { return on.indexOf(String(p)) !== -1; });
+      });
+      here.hidden = !mine.length;
+      if (!mine.length) { return; }
+      here.appendChild(document.createTextNode((pages.length > 1 ? "Published files attached to pages " + pages.join(" and ") : "Published files attached to page " + pages[0]) + ": "));
+      mine.forEach(function (li, i) {
+        var a = li.querySelector(".room__attach-title").cloneNode(true);
+        a.className = "";
+        if (i) { here.appendChild(document.createTextNode("; ")); }
+        here.appendChild(a);
+      });
+    }, 250);
+  });
 }());

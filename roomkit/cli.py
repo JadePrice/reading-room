@@ -218,7 +218,7 @@ def _state(m, out: Path, mount: str | None = None, noindex: bool = False, pack: 
     if m.refusals:
         return {"stage": "refused", "refused": len(m.refusals),
                 "next": "fix the manifest's refused rows (roomkit build lists them)"}
-    diff = B.compare(B.render(m, mount=mount, noindex=noindex, pack=pack), out)
+    diff = B.compare(B.render(m, mount=mount, noindex=noindex, pack=pack, with_power_maps=True), out)
     if not (out / B.LOCK).is_file():
         stage = "unbuilt"
     elif any(diff.values()):
@@ -369,7 +369,7 @@ def _run(argv: list[str] | None = None) -> int:
         return SX.parity_manifest(args, m, _excluded_lines)
 
     try:
-        files = B.render(m, mount=args.mount, noindex=args.noindex, pack=pack)
+        files = B.render(m, mount=args.mount, noindex=args.noindex, pack=pack, with_power_maps=True)
     except ValueError as exc:
         print(f"roomkit: {exc}", file=sys.stderr)
         return 2

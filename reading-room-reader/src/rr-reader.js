@@ -22,7 +22,7 @@
     // is what people get. Modules replace the container's contents on mount;
     // the loader keeps a copy of the block and fail() puts it back.
 
-    var VERSION = '0.12.3';
+    var VERSION = '0.18.0';
     var config = window.rrReaderConfig || {};
     var registry = [];
     var fallbacks = {};   // data-reader-id -> pristine copy of [data-reader-fallback]
@@ -194,8 +194,35 @@
         }
         var fb = container.querySelector('[data-reader-fallback]');
         if (fb) { fallbacks[container.getAttribute('data-reader-id')] = fb.cloneNode(true); }
+        var viewMime = (container.getAttribute('data-view-mime') || '').toLowerCase();
+        var transcriptUrl = container.getAttribute('data-transcript-url') || '';
+        var peaks = null;
+        var rawPeaks = container.getAttribute('data-peaks') || '';
+        if (rawPeaks) {
+            try {
+                var parsedPeaks = JSON.parse(rawPeaks);
+                if (Array.isArray(parsedPeaks) && parsedPeaks.length) {
+                    peaks = parsedPeaks.filter(function (v) {
+                        return typeof v === 'number' && isFinite(v);
+                    }).map(function (v) {
+                        return Math.max(0, Math.min(100, v));
+                    });
+                    if (!peaks.length) { peaks = null; }
+                }
+            } catch (e) {
+                peaks = null;
+            }
+        }
         try {
-            mod.mount(container, { fileUrl: fileUrl, ext: ext, mime: mime, config: config });
+            mod.mount(container, {
+                fileUrl: fileUrl,
+                ext: ext,
+                mime: mime,
+                viewMime: viewMime,
+                transcriptUrl: transcriptUrl,
+                peaks: peaks,
+                config: config
+            });
         } catch (e) {
             container.setAttribute('data-reader-mounted', '');
             fail(container, msg('loadFailed', 'The inline reader could not load this file. Use the open or download buttons.'));
